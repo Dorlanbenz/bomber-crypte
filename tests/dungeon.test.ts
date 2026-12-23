@@ -29,3 +29,9 @@ test('toutes les salles, sauf la sortie, se visitent sans traverser celle du gar
     for (const r of d.rooms) if (r !== G && r.kind !== 'exit' && r.kind !== 'secret' && all[mid(r)] >= 0) assert.ok(f[mid(r)] >= 0, `étage ${L + 1}, graine ${s * 53 + 11}, salle ${r.kind}`);
   }
 });
+test('aucun coffre ni meuble devant un mur fissuré', () => {
+  for (let s = 0; s < 200; s++) {
+    const d = generate(s * 31 + 5, P), w = d.w;
+    for (const t of d.things) if (d.rooms[t.room].kind !== 'secret') for (const o of [1, -1, w, -w]) assert.notEqual(d.tiles[t.y * w + t.x + o], T.CRACKED, `graine ${s} : ${t.kind}`);
+  }
+});

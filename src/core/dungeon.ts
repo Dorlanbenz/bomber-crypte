@@ -221,9 +221,11 @@ function attempt(rng: Rng, p: DungeonParams, fair = false): Dungeon | null {
     let ok = true;
     for (let j = -1; j <= sh && ok; j++) for (let i = -1; i <= sw && ok; i++) if (tiles[at(x + i, y + j)] !== T.WALL) ok = false;
     if (!ok) continue;
+    // Jamais derrière un coffre ou un meuble : il barrerait la salle secrète pour de bon.
+    const open = (a: number, b: number) => tiles[at(a, b)] === T.FLOOR && !used.has(at(a, b));
     const links: number[] = [];
-    for (let i = 0; i < sw; i++) { if (tiles[at(x + i, y - 2)] === T.FLOOR) links.push(at(x + i, y - 1)); if (tiles[at(x + i, y + sh + 1)] === T.FLOOR) links.push(at(x + i, y + sh)); }
-    for (let j = 0; j < sh; j++) { if (tiles[at(x - 2, y + j)] === T.FLOOR) links.push(at(x - 1, y + j)); if (tiles[at(x + sw + 1, y + j)] === T.FLOOR) links.push(at(x + sw, y + j)); }
+    for (let i = 0; i < sw; i++) { if (open(x + i, y - 2)) links.push(at(x + i, y - 1)); if (open(x + i, y + sh + 1)) links.push(at(x + i, y + sh)); }
+    for (let j = 0; j < sh; j++) { if (open(x - 2, y + j)) links.push(at(x - 1, y + j)); if (open(x + sw + 1, y + j)) links.push(at(x + sw, y + j)); }
     if (!links.length) continue;
     const id = rooms.length;
     rooms.push({ id, x, y, w: sw, h: sh, kind: 'secret', doors: [], depth: 0 });
