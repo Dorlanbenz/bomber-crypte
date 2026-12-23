@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TOUCH } from '../ui/touch.ts';
 
 /** Uniformes partagés par tous les matériaux du jeu. */
 export const U = {
@@ -49,10 +51,10 @@ export function prep<M extends THREE.Material>(mat: M, o: PrepOpts = {}, own?: C
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         ${o.cut ? `{ vec3 cd=uHero+vec3(0.,1.,0.)-cameraPosition; float L=length(cd); cd/=L; vec3 pv=vWP-cameraPosition; float t=dot(pv,cd);
           float d=length(pv-cd*t);
-          if(uCut>.5 && t<L-1.1 && vWP.y>.22){ float k=smoothstep(2.4,4.4,d); if(k<bayer(gl_FragCoord.xy)) discard; } }` : ''}
-        ${o.char ? 'float dn = n3(vOP*9.); if(uDis>0. && dn<uDis) discard;' : ''}`)
+          if(uCut>.5 && t<L-1.1 && vWP.y>.22){ float k=smoothstep(2.4,4.4,d); if(k<1. && k<bayer(gl_FragCoord.xy)) discard; } }` : ''}
+        ${o.char ? (TOUCH ? 'float dn = 0.; if(uDis>0.){ dn=n3(vOP*9.); if(dn<uDis) discard; }' : 'float dn = n3(vOP*9.); if(uDis>0. && dn<uDis) discard;') : ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        ${o.char ? `{ float g=n3(vOP*7.)*.55+n3(vOP*23.)*.45; float lum=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+        ${o.char ? `{ float g=${TOUCH ? 'n3(vOP*11.)' : 'n3(vOP*7.)*.55+n3(vOP*23.)*.45'}; float lum=dot(diffuseColor.rgb,vec3(.3,.59,.11));
           diffuseColor.rgb=mix(vec3(lum),diffuseColor.rgb,.82)*(.55+.62*g); }` : ''}`)
       .replace('#include <opaque_fragment>', `
         ${o.char ? `{ float fr=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.6);
@@ -63,7 +65,7 @@ export function prep<M extends THREE.Material>(mat: M, o: PrepOpts = {}, own?: C
         { float vis = texture2D(uVis, vWP.xz/uVisSize).r;
           float hd = length(vWP.xz-uHero.xz);
           float dark = 1.-smoothstep(uSight*.6,uSight*1.25,hd);
-          float hf = clamp(1.-vWP.y/2.2,0.,1.); float w = n3(vec3(vWP.xz*.32+uTime*.12,uTime*.1))*.75+n3(vec3(vWP.xz*.9-uTime*.1,uTime*.15))*.25;
+          float hf = clamp(1.-vWP.y/2.2,0.,1.); float w = ${TOUCH ? '.5+.22*sin(vWP.x*.9+uTime*.35+sin(vWP.z*.7))*sin(vWP.z*.8-uTime*.25+sin(vWP.x*.5))' : 'n3(vec3(vWP.xz*.32+uTime*.12,uTime*.1))*.75+n3(vec3(vWP.xz*.9-uTime*.1,uTime*.15))*.25'};
           outgoingLight = mix(outgoingLight, uFogCol*(.6+w), clamp(hf*w*uFogH + (1.-dark)*.35,0.,.9));
           outgoingLight *= vis*vis*(.18+.82*dark); }
         #include <opaque_fragment>`);
@@ -112,7 +114,7 @@ export async function loadAll(onProgress: (k: number) => void): Promise<void> {
       lib.clips.set(c.name + '|u', new THREE.AnimationClip(c.name + '|u', c.duration, up));
     }
   }]);
-  for (const n of CHARS) jobs.push(['chars/' + n, g => { lib.chars.set(n, g.scene); }]);
+  for (const n of CHARS) jobs.push(['chars/' + n, g => { weld(g.scene); lib.chars.set(n, g.scene); }]);
   for (const n of ARMS) jobs.push(['arms/' + n, g => {
     g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; const s = std(m.material as THREE.Material); s.roughness = 0.42; s.metalness = 0.55; s.color.setScalar(1.05); prep(s); } });
     lib.arms.set(n, g.scene);
@@ -178,4 +180,46 @@ export function instances(src: THREE.Object3D, mats: THREE.Matrix4[]): THREE.Ins
     out.push(im);
   });
   return out;
+}
+
+/** Ne garde dans chaque lot que les copies proches de l'écran : un étage entier compte plus de 200 000 triangles. */
+export class Culler {
+  private lots: { im: THREE.InstancedMesh; all: Float32Array; n: number; s: Float32Array }[] = [];
+  private pos = new THREE.Vector3(1e9, 0, 0); private rot = new THREE.Quaternion(); private asp = 0;
+  private fr = new THREE.Frustum(); private pv = new THREE.Matrix4();
+  add(im: THREE.InstancedMesh): void {
+    if (!im.geometry.boundingSphere) im.geometry.computeBoundingSphere();
+    const n = im.count, s = new Float32Array(n * 4), b = new THREE.Sphere(), m = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) { im.getMatrixAt(i, m); b.copy(im.geometry.boundingSphere!).applyMatrix4(m); s.set([b.center.x, b.center.y, b.center.z, b.radius], i * 4); }
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.lots.push({ im, all: (im.instanceMatrix.array as Float32Array).slice(), n, s });
+  }
+  /** Marge de 3 m : elle couvre les ombres portées et le chemin de la caméra entre deux tris. */
+  run(cam: THREE.PerspectiveCamera): void {
+    if (this.pos.distanceToSquared(cam.position) < 0.5 && Math.abs(this.rot.dot(cam.quaternion)) > 0.9997 && this.asp === cam.aspect) return;
+    this.pos.copy(cam.position); this.rot.copy(cam.quaternion); this.asp = cam.aspect;
+    const P = this.fr.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).planes;
+    for (const { im, all, n, s } of this.lots) {
+      const to = im.instanceMatrix.array as Float32Array; let k = 0;
+      for (let i = 0; i < n; i++) {
+        const o = i * 4, x = s[o], y = s[o + 1], z = s[o + 2], r = -s[o + 3] - 3; let ok = true;
+        for (let j = 0; j < 6 && ok; j++) { const p = P[j]; ok = p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant >= r; }
+        if (ok) { to.set(all.subarray(i * 16, i * 16 + 16), k * 16); k++; }
+      }
+      im.count = k; im.visible = k > 0;
+      if (k) { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, k * 16); im.instanceMatrix.needsUpdate = true; }
+    }
+  }
+}
+
+/** Un personnage arrive en 6 à 8 morceaux partageant le même squelette : on les soude, soit autant de dessins en moins, ombres comprises. */
+function weld(root: THREE.Object3D): void {
+  const by = new Map<string, THREE.SkinnedMesh[]>();
+  root.updateMatrixWorld(true);
+  root.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && !/eye|glow/i.test(m.name)) { const k = [(m.material as THREE.Material).uuid, m.skeleton.bones[0].uuid, m.parent!.uuid, Object.keys(m.geometry.attributes).sort()].join(); by.set(k, [...by.get(k) ?? [], m]); } });
+  for (const l of by.values()) {
+    if (l.length < 2 || l.some(m => !m.bindMatrix.equals(l[0].bindMatrix) || !m.matrix.equals(l[0].matrix))) continue;
+    const g = mergeGeometries(l.map(m => m.geometry)); if (!g) continue;
+    l[0].geometry = g; for (const m of l.slice(1)) m.removeFromParent();
+  }
 }

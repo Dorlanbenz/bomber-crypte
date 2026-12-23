@@ -10,11 +10,19 @@ export interface LightSource { pos: THREE.Vector3; color: THREE.Color; power: nu
 export interface Grade { exposure: number; tint: number; shadow: number; sat: number; vignette: number; bloom: number; }
 
 export type Quality = 'bas' | 'moyen' | 'haut';
-const Q = {
-  bas: { lights: 4, shadow: 1024, msaa: 0, scale: 0.75, bloom: 4 },
-  moyen: { lights: 6, shadow: 1024, msaa: 2, scale: 0.9, bloom: 5 },
-  haut: { lights: 8, shadow: 2048, msaa: 4, scale: 1, bloom: 5 },
+interface Level { lights: number; shadow: number; msaa: number; scale: number; bloom: number; lines: number; every: number; }
+const PC: Record<Quality, Level> = {
+  bas: { lights: 4, shadow: 1024, msaa: 0, scale: 0.75, bloom: 4, lines: 1080, every: 1 },
+  moyen: { lights: 6, shadow: 1024, msaa: 2, scale: 0.9, bloom: 5, lines: 1080, every: 1 },
+  haut: { lights: 8, shadow: 2048, msaa: 4, scale: 1, bloom: 5, lines: 1080, every: 1 },
 };
+/** Téléphone : le coût suit le nombre de pixels, fixé ici en lignes et non selon la densité de l'écran. `every` : ombres refaites une image sur n. */
+const TEL: Record<Quality, Level> = {
+  bas: { lights: 1, shadow: 512, msaa: 0, scale: 1, bloom: 3, lines: 400, every: 3 },
+  moyen: { lights: 2, shadow: 1024, msaa: 0, scale: 1, bloom: 3, lines: 500, every: 2 },
+  haut: { lights: 4, shadow: 1024, msaa: 2, scale: 1, bloom: 4, lines: 680, every: 1 },
+};
+const Q = TOUCH ? TEL : PC;
 
 const FSQ_V = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }';
 
@@ -39,20 +47,27 @@ export class Engine {
   private qScene = new THREE.Scene();
   private qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private final: THREE.ShaderMaterial;
-  private acc = 0; private frames = 0;
+  private acc = 0; private frames = 0; private n = 0; private slowed = false; private top = 1; private calm = 0;
+  /** Appelés juste avant le dessin, caméra en place : tri de ce qui est à l'écran. */
+  readonly before = new Set<(cam: THREE.PerspectiveCamera) => void>();
   private flashBase: LightSource[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // le contrôle oblige à attendre la puce graphique
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.info.autoReset = false;
-    const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.05).texture;
-    this.scene.environmentIntensity = 0.12;
-    pm.dispose();
+    if (!TOUCH) { // Reflets d'ambiance : trop chers par pixel sur téléphone pour ce qu'ils apportent
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.05).texture;
+      this.scene.environmentIntensity = 0.12;
+      pm.dispose();
+    } else this.renderer.shadowMap.autoUpdate = false;
+    // Un ennemi caché garde ses os au repos : inutile de recalculer ses matrices
+    this.scene.updateMatrixWorld = force => { for (const c of this.scene.children) if (c.visible) c.updateMatrixWorld(force); };
 
     this.sun.castShadow = true;
     const c = this.sun.shadow.camera; c.left = c.bottom = -17; c.right = c.top = 17; c.near = 1; c.far = 50;
@@ -98,7 +113,7 @@ export class Engine {
     while (this.pool.length > s.lights) this.scene.remove(this.pool.pop()!.light);
     while (this.pool.length < s.lights) { const light = new THREE.PointLight(0xffffff, 0, 11, 1.8); this.scene.add(light); this.pool.push({ light, src: null, k: 0 }); }
     this.sun.shadow.mapSize.set(s.shadow, s.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
-    this.auto = 1; this.resize();
+    this.auto = this.top = 1; this.resize();
   }
 
   setGrade(g: Grade): void {
@@ -112,15 +127,18 @@ export class Engine {
 
   resize(): void {
     const w = innerWidth, h = innerHeight, s = Q[this.quality];
-    const pr = TOUCH ? Math.min(2, devicePixelRatio || 1) : 1; this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    // Plafond 1080p : au-delà, le gain visuel ne vaut pas le coût
-    const k = Math.min(1, 1080 / h) * s.scale * this.auto * pr;
+    // Plafond en lignes : au-delà, le gain visuel ne vaut pas le coût
+    const k = Math.min(TOUCH ? devicePixelRatio || 1 : 1, s.lines / Math.min(w, h)) * s.scale * this.auto;
     const rw = Math.max(320, Math.round(w * k)), rh = Math.max(180, Math.round(h * k));
+    // Sur téléphone, la toile a la taille de l'image calculée : le navigateur l'agrandit sans frais
+    this.renderer.setSize(TOUCH ? rw : w, TOUCH ? rh : h, false);
     this.rt?.dispose(); this.mips.forEach(m => m.dispose()); this.mips = [];
-    this.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, samples: s.msaa, depthBuffer: true });
-    let mw = rw >> 1, mh = rh >> 1;
-    for (let i = 0; i < s.bloom; i++) { this.mips.push(new THREE.WebGLRenderTarget(Math.max(2, mw), Math.max(2, mh), { type: THREE.HalfFloatType, depthBuffer: false })); mw >>= 1; mh >>= 1; }
+    // 32 bits par pixel au lieu de 64 sur téléphone : moitié moins de mémoire à déplacer
+    const fmt = TOUCH && this.renderer.extensions.has('EXT_color_buffer_float') ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.HalfFloatType };
+    this.rt = new THREE.WebGLRenderTarget(rw, rh, { ...fmt, samples: s.msaa, depthBuffer: true });
+    let mw = rw >> (TOUCH ? 2 : 1), mh = rh >> (TOUCH ? 2 : 1);
+    for (let i = 0; i < s.bloom; i++) { this.mips.push(new THREE.WebGLRenderTarget(Math.max(2, mw), Math.max(2, mh), { ...fmt, depthBuffer: false })); mw >>= 1; mh >>= 1; }
   }
 
   addLight(pos: THREE.Vector3, color: number, power: number, radius: number, flicker = 0.15): LightSource {
@@ -157,7 +175,55 @@ export class Engine {
     }
   }
 
+  private shapes = new Set<THREE.BufferGeometry>();
+  /** Retient les formes de l'étage : `warm` libère celles que le suivant n'utilise plus (une forme partagée est simplement renvoyée au besoin). */
+  note(): void { this.scene.traverse(o => { const g = (o as THREE.Mesh).geometry; if (g) this.shapes.add(g); }); }
+  /** Prépare tous les programmes de la puce graphique avant de jouer : sinon chaque nouveauté fige l'image. */
+  async warm(): Promise<void> {
+    const old = new Set(this.shapes); this.shapes.clear(); this.note(); for (const g of old) if (!this.shapes.has(g)) g.dispose();
+    this.renderer.setRenderTarget(this.rt); const p = this.renderer.compileAsync(this.scene, this.camera); this.renderer.setRenderTarget(null);
+    await Promise.race([p, new Promise(r => setTimeout(r, 8000))]); this.pin();
+    // Un premier dessin de tout l'étage, caché par l'écran de chargement : textures et formes sont envoyées maintenant et non en plein combat
+    const back: [THREE.Object3D, boolean, boolean][] = [];
+    this.scene.traverse(o => { if (!(o as THREE.Light).isLight && (!o.visible || o.frustumCulled)) { back.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } });
+    this.renderer.shadowMap.needsUpdate = true; this.renderer.setRenderTarget(this.rt); this.renderer.render(this.scene, this.camera); this.renderer.setRenderTarget(null);
+    for (const [o, v, f] of back) { o.visible = v; o.frustumCulled = f; }
+  }
+  private pinned = new WeakSet<object>(); private known = 0; private kept = new Set<string>();
+  /** Three oublie un programme dès que son dernier effet disparaît, puis le recompile au suivant : on garde un modèle vivant de chacun. */
+  private pin(): void {
+    const l = this.renderer.info.programs ?? []; if (l.length === this.known) return;
+    for (const p of l) if (!this.pinned.has(p) && (p as unknown as { type: string }).type !== 'ShaderMaterial') { this.pinned.add(p); p.usedTimes++; }
+    this.scene.traverse(o => {
+      const m = (o as THREE.Mesh).material as THREE.ShaderMaterial; if (!m?.isShaderMaterial || (o as THREE.InstancedMesh).isInstancedMesh) return;
+      const k = [m.vertexShader, m.fragmentShader, m.side, m.transparent].join('|'); if (this.kept.has(k)) return; this.kept.add(k);
+      const { vertexShader, fragmentShader, side, transparent, blending } = m; // sans les textures ni les réglages : seul le programme compte
+      this.renderer.setRenderTarget(this.rt); this.renderer.compile(new THREE.Mesh((o as THREE.Mesh).geometry, new THREE.ShaderMaterial({ vertexShader, fragmentShader, side, transparent, blending })), this.camera, this.scene);
+    });
+    this.known = l.length;
+  }
+
+  /** Ajuste la résolution à la cadence mesurée. Avant le dessin : changer la taille efface la toile. */
+  private adapt(realDt: number): void {
+    if (realDt >= 0.1 && !this.slowed) { this.slowed = true; return; } // à-coup isolé
+    this.slowed = realDt >= 0.1; this.acc += realDt; this.frames++;
+    if (this.acc < (TOUCH ? 1 : 1.5)) return;
+    this.fps = this.frames / this.acc; this.acc = 0; this.frames = 0;
+    if (!this.autoOn || document.hidden) return;
+    const a = this.auto;
+    if (TOUCH) {
+      if (this.fps < 52) { this.calm = 0; if (a > 0.6) this.top = Math.min(this.top, a - 0.04); this.auto = Math.max(0.6, a * (this.fps < 32 ? 0.75 : 0.88)); }
+      else if (this.fps > 57.5) {
+        // Plafond retenu après un ralentissement, retenté toutes les 6 s de jeu fluide : ni yoyo, ni flou définitif
+        if (a < this.top) this.auto = Math.min(this.top, a + 0.06); else if (a < 1 && ++this.calm >= 6) { this.calm = 0; this.top = Math.min(1, a + 0.08); }
+      }
+    } else if (this.fps < 44 && a > 0.55) this.auto = Math.max(0.55, a - 0.1);
+    else if (this.fps > 58.5 && a < 0.95) this.auto = a + 0.04;
+    if (this.auto !== a) this.resize();
+  }
+
   render(dt: number, realDt: number): void {
+    this.adapt(realDt);
     const u = this.final.uniforms;
     u.hurt.value = this.hurt; u.slow.value = this.slow; u.fade.value = this.fade; u.bars.value = this.letterbox;
     const r = this.renderer; r.info.reset();
@@ -166,7 +232,9 @@ export class Engine {
       this.camera.position.x += Math.sin(t * 1.7) * a * 0.55; this.camera.position.y += Math.sin(t * 2.3 + 1) * a * 0.45; this.camera.rotation.z += Math.sin(t * 1.9 + 2) * a * 0.02;
     }
     this.shake = Math.max(0, this.shake - realDt * 1.9);
-    r.setRenderTarget(this.rt); r.setClearColor(0x000000, 1); r.clear(); r.render(this.scene, this.camera);
+    this.camera.updateMatrixWorld(); for (const f of this.before) f(this.camera);
+    const ev = Q[this.quality].every; if (TOUCH) r.shadowMap.needsUpdate = this.n++ % (this.auto <= 0.6 ? ev + 1 : ev) === 0;
+    this.pin(); r.setRenderTarget(this.rt); r.setClearColor(0x000000, 1); r.clear(); r.render(this.scene, this.camera);
     const pass = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => { this.quad.material = m; r.setRenderTarget(to); r.render(this.qScene, this.qCam); };
     const ac = r.autoClear; r.autoClear = false;
     let src = this.rt;
@@ -174,14 +242,5 @@ export class Engine {
     for (let i = this.mips.length - 1; i > 0; i--) { const m = this.mips[i]; this.up.uniforms.t.value = m.texture; this.up.uniforms.px.value.set(1 / m.width, 1 / m.height); pass(this.up, this.mips[i - 1]); }
     u.t.value = this.rt.texture; u.b.value = this.mips[0].texture; pass(this.final, null);
     r.autoClear = ac;
-
-    this.acc += realDt; this.frames++;
-    if (this.acc > 1.5) {
-      this.fps = this.frames / this.acc; this.acc = 0; this.frames = 0;
-      if (this.autoOn && !document.hidden) {
-        if (this.fps < 44 && this.auto > 0.55) { this.auto = Math.max(0.55, this.auto - 0.1); this.resize(); }
-        else if (this.fps > 58.5 && this.auto < 0.95) { this.auto += 0.04; this.resize(); }
-      }
-    }
   }
 }

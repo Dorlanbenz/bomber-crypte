@@ -161,6 +161,8 @@ export class Model implements Actor {
     const p = a.time / a.getClip().duration, o = this.ph; this.ph = p; if (o < 0) return; let d = p - o; if (d > 0.5) d -= 1; else if (d < -0.5) d += 1; for (let i = 0; i < 2; i++) { const r = (((P[i] - o) % 1) + 1) % 1; if (d > 0 ? r > 0 && r <= d : d < 0 && 1 - r <= -d) this.onStep(i); }
   }
 
-  update(dt: number): void { this.t += dt; for (let i = 0; i < this.bones.length; i++) this.bones[i].quaternion.copy(this.raw[i]); this.mixer.update(dt); for (let i = 0; i < this.bones.length; i++) this.raw[i].copy(this.bones[i].quaternion); this.overlay(dt); this.steps(); this.u.uFlash.value = Math.max(0, this.u.uFlash.value - dt * 6); }
-  dispose(): void { this.mixer.stopAllAction(); this.mats.forEach(m => m.dispose()); this.root.removeFromParent(); }
+  private wait = 0;
+  /** Invisible, il ne s'anime que quatre fois par seconde ; le temps passé est rattrapé. */
+  update(dt: number): void { dt += this.wait; if (!this.root.visible && dt < 0.25) { this.wait = dt; return; } this.wait = 0; this.t += dt; for (let i = 0; i < this.bones.length; i++) this.bones[i].quaternion.copy(this.raw[i]); this.mixer.update(dt); for (let i = 0; i < this.bones.length; i++) this.raw[i].copy(this.bones[i].quaternion); this.overlay(dt); this.steps(); this.u.uFlash.value = Math.max(0, this.u.uFlash.value - dt * 6); }
+  dispose(): void { this.mixer.stopAllAction(); this.mats.forEach(m => m.dispose()); this.root.traverse(o => (o as THREE.SkinnedMesh).skeleton?.dispose()); this.root.removeFromParent(); }
 }

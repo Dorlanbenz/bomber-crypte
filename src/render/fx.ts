@@ -218,3 +218,10 @@ export function portalMat(color: number): THREE.ShaderMaterial {
     vertexShader: 'varying vec2 p; void main(){ p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `varying vec2 p; uniform float uTime,open; uniform vec3 C; ${NOISE} void main(){ float r=length(p),a=atan(p.y,p.x); float s=fbm(vec2(a*1.6+r*3.-uTime*.8,r*4.-uTime*1.4)); float s2=fbm(vec2(a*1.6-6.283*1.6+r*3.-uTime*.8,r*4.-uTime*1.4)); s=mix(s,s2,smoothstep(2.4,3.1416,a)); float R=open; float e=smoothstep(R,R-.12,r+(s-.5)*.25); vec3 c=mix(C*.12,C*1.05,smoothstep(.35,.8,s))+vec3(.75)*smoothstep(.16,.0,abs(r-R*.9))*s*C; gl_FragColor=vec4(c,e); }` });
 }
+
+/** Un exemplaire caché de chaque effet : préparés au chargement, ils ne figent plus l'image à leur première apparition. */
+export function samples(): THREE.Group {
+  const g = new THREE.Group(); g.visible = false; const basic = (side: THREE.Side) => new THREE.MeshBasicMaterial({ transparent: true, side });
+  for (const m of [teleMat(), slashMat(), ringMat(), ballMat(), scorchMat(), beamMat(), pillarMat(), trailMat(), orbMat(), portalMat(0xffffff), basic(THREE.FrontSide), basic(THREE.DoubleSide), new THREE.MeshStandardMaterial({ color: 0xffffff })]) g.add(new THREE.Mesh(FLAT, m));
+  return g;
+}

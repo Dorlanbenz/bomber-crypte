@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CELL, T, floodFill, type Dungeon } from '../core/dungeon.ts';
 import { Rng } from '../core/rng.ts';
 import type { LevelDef, Deco } from '../data/levels.ts';
-import { U, stone, lib, instances, freeTex, prep } from './assets.ts';
+import { U, stone, lib, instances, Culler, freeTex, prep } from './assets.ts';
 import type { Engine, LightSource } from './engine.ts';
 
 export const WALL_H = 3.7;
@@ -78,7 +78,7 @@ export class World {
   blocks = new Map<number, THREE.Object3D>();
   private flames: THREE.InstancedMesh | null = null;
   private lastCell = -1;
-  private owned: { dispose(): void }[] = [];
+  private owned: { dispose(): void }[] = []; private cull = new Culler(); private sift = (c: THREE.PerspectiveCamera) => this.cull.run(c);
 
   d: Dungeon; def: LevelDef; private eng: Engine;
 
@@ -99,7 +99,7 @@ export class World {
     U.uFogCol.value.set(def.fog); U.uFogH.value = def.fogH; U.uRim.value.set(def.rim); U.uSight.value = def.sight;
     eng.sun.color.set(def.sun[0]); eng.sun.intensity = def.sun[1] * 2.1; eng.hemi.color.set(def.sky[0]); eng.hemi.groundColor.set(def.sky[1]); eng.hemi.intensity = def.sky[2] * 2.6;
     eng.heroLight.color.set(def.hero); eng.scene.environmentIntensity = def.env; eng.setGrade(def.grade);
-    eng.scene.add(w.group);
+    eng.scene.add(w.group); eng.before.add(w.sift);
     return w;
   }
 
@@ -226,7 +226,7 @@ export class World {
   private dress(rng: Rng, wallM: THREE.Material): void {
     const { d, def } = this; const flames: number[][] = [];
     const M = (x: number, y: number, z: number, ry: number, s: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), new THREE.Vector3(s, s, s));
-    const add = (src: THREE.Object3D, ms: THREE.Matrix4[], shadow = true) => { if (ms.length) for (const im of instances(src, ms)) { im.castShadow = shadow; this.group.add(im); this.owned.push(im); } };
+    const add = (src: THREE.Object3D, ms: THREE.Matrix4[], shadow = true) => { if (ms.length) for (const im of instances(src, ms)) { im.castShadow = shadow; this.group.add(im); this.owned.push(im); this.cull.add(im); } };
     // Torches
     const tm: THREE.Matrix4[] = [], bm: THREE.Matrix4[] = [];
     for (const t of d.torches) {
@@ -301,7 +301,7 @@ export class World {
   removeBlock(cell: number): THREE.Object3D | undefined { const o = this.blocks.get(cell); if (o) { this.group.remove(o); this.blocks.delete(cell); } return o; }
 
   dispose(): void {
-    this.eng.scene.remove(this.group); this.lights.forEach(l => this.eng.removeLight(l)); this.owned.forEach(o => o.dispose()); this.visTex.dispose();
+    this.eng.before.delete(this.sift); this.eng.scene.remove(this.group); this.lights.forEach(l => this.eng.removeLight(l)); this.owned.forEach(o => o.dispose()); this.visTex.dispose();
   }
 }
 
