@@ -9,5 +9,5 @@ await p.click('[data-a=new]'); await p.click('.go'); await p.click('[data-a=t]')
 await p.evaluate(() => { window.game.run.gold = 123; }); const K = await p.evaluate(() => Object.keys(localStorage)); console.log(K.join()); const before = await p.evaluate(() => JSON.stringify(localStorage).length);
 await p.reload(); await p.waitForFunction('window.ready', { timeout: 40000 }); console.log('titre :', (await p.$$eval('button', B => B.map(b => b.textContent.trim().slice(0, 40)))).join(' | '));
 const s0 = await p.evaluate(k => localStorage.getItem(k), K.find(k => /partie|run|save/i.test(k)) ?? K[0]);
-await p.click('[data-a=tuto]'); await quit(); console.log(await st('retour titre')); const s1 = await p.evaluate(k => localStorage.getItem(k), K.find(k => /partie|run|save/i.test(k)) ?? K[0]); console.log('sauvegarde intacte :', s0 === s1, (s0 ?? '').length, before);
+await p.click('[data-a=learn]'); await p.click('[data-a=tuto]'); await quit(); console.log(await st('retour titre')); const s1 = await p.evaluate(k => localStorage.getItem(k), K.find(k => /partie|run|save/i.test(k)) ?? K[0]); console.log('sauvegarde intacte :', s0 === s1, (s0 ?? '').length, before);
 console.log('titre :', (await p.$$eval('button', B => B.map(b => b.textContent.trim().slice(0, 40)))).join(' | ')); await b.close();

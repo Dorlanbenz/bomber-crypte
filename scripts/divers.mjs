@@ -11,13 +11,13 @@ await play();
 // Marchand
 await say('marchand', () => { const g = window.game; for (const f of [...g.foes]) f.vanish(); g.run.gold = 5000; let t = g.things.list.find(t => t.kind === 'merchant'); if (!t) { t = g.things.make('merchant', g.hero.x + 4, g.hero.z + 1, 0, 0, ''); } g.hero.x = t.x + 1.4; g.hero.z = t.z + 1.4; window.step(60); g.input.press('use'); window.step(2); return { etat: g.state, offres: t.offers?.map(o => o.name + ' ' + o.price), boutons: document.querySelectorAll('.panel button').length }; });
 await wait(400); await shot('marchand');
-await say('achats', async () => { const g = window.game, o = []; for (let i = 0; i < 12; i++) { const q = [...document.querySelectorAll('.panel button')].find(e => !e.disabled && /◈/.test(e.textContent)); if (!q) break; const a = g.run.gold, n = q.textContent.trim().replace(/\s+/g, ' ').slice(0, 34); q.click(); o.push(n + ' : ' + (a - g.run.gold)); await new Promise(r => setTimeout(r, 30)); } return { achats: o, bombes: g.run.bombsKnown }; });
+await say('achats', async () => { const g = window.game, o = []; for (let i = 0; i < 12; i++) { const q = [...document.querySelectorAll('.panel button')].find(e => !e.disabled && e.querySelector(".price .or")); if (!q) break; const a = g.run.gold, n = q.textContent.trim().replace(/\s+/g, ' ').slice(0, 34); q.click(); o.push(n + ' : ' + (a - g.run.gold)); await new Promise(r => setTimeout(r, 30)); } return { achats: o, bombes: g.run.bombsKnown }; });
 await p.evaluate(() => { window.game.unpause(); });
 // Coffre maudit
-await say('maudit', () => { const g = window.game; if (g.state !== 'play') return g.state; const t = g.things.make('cursed', g.hero.x + 1.5, g.hero.z, 0, 0, 'epic'); window.step(5); g.things.open(t); window.step(60); const k = g.extra.hurtK(); for (let i = 0; i < 7; i++) { const f = g.spawn?.('grunt', g.hero.x + 3, g.hero.z); void f; } return { malediction: g.extra.curse, coups: k }; });
+await say('maudit', () => { const g = window.game; if (g.state !== 'play') return g.state; const t = g.things.make('cursed', g.hero.x + 1.5, g.hero.z, 0, 0, 'epic'); window.step(5); g.things.open(t); window.step(60); const k = g.extra.hurtK(); for (let i = 0; i < 7; i++) { const f = g.spawn?.('minion', g.hero.x + 3, g.hero.z); void f; } return { malediction: g.extra.curse, coups: k }; });
 await shot('maudit');
 // Mort puis « Se relever »
-await say('mort', () => { const g = window.game; g.run.gold = 300; g.run.hp = 1; g.god = false; g.hero.hurt?.({ dmg: 999, x: g.hero.x + 1, z: g.hero.z }); window.step(2); return { etat: g.state, pv: g.run.hp }; });
+await say('mort', () => { const g = window.game; g.run.gold = 300; g.run.hp = 1; g.god = false; g.hero.hurt(999, { x: g.hero.x + 1, z: g.hero.z, pure: true }); window.step(2); return { etat: g.state, pv: g.run.hp }; });
 if (await p.evaluate(() => window.game.state !== 'dead')) await p.evaluate(() => { const g = window.game; g.run.hp = 0; g.heroDied(); });
 await p.waitForSelector('.dead [data-a=r]', { timeout: 20000 }); await shot('mort'); await p.click('.dead [data-a=r]'); await wait(300); await play();
 await say('relevé', () => { const g = window.game; return { etage: g.run.level, pv: g.run.hp, max: g.sheet.maxHp, or: g.run.gold, malediction: g.extra.curse, ennemis: g.foes.length }; });

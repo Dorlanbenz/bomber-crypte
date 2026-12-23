@@ -106,5 +106,5 @@ npm run dev
 - Personnages, armes et petits objets : [KayKit](https://kaylousberg.com), Kay Lousberg, CC0.
 - Textures et décors : [Poly Haven](https://polyhaven.com), CC0.
 - Icônes : [game-icons.net](https://game-icons.net), Lorc, Delapouite et les autres auteurs du site, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recolorées.
-- Polices : Cinzel et Alegreya Sans, SIL Open Font License.
+- Polices : Grenze Gotisch et Grenze, SIL Open Font License.
 - Three.js, licence MIT.
