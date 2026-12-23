@@ -14,6 +14,7 @@ import { omenOf } from '../data/omens.ts';
 import type { Game } from './game.ts';
 import { mid } from './phys.ts';
 import { DIFFS } from './run.ts';
+import { Balance } from '../core/balance.ts';
 
 type St = 'sleep' | 'idle' | 'patrol' | 'chase' | 'wind' | 'act' | 'rec' | 'stun' | 'wake' | 'dead';
 const BA = new THREE.Vector3(), BT = new THREE.Vector3();
@@ -25,11 +26,12 @@ const AFFIX_TIPS: Record<string, string> = { protecteur: 'Élite protecteur : ta
 export class Foe {
   g: Game; def: FoeDef; actor: Actor; id = UID++; x: number; z: number; y = 0; rot = Math.random() * TAU; vx = 0; vz = 0; hp: number; max: number; st: St = 'idle'; t = 0; poise: number; room: number; home: { x: number; z: number };
   affix: Affix | null = null; boss: boolean; phase = 0; gone = false; seen = 0; twin: Foe | null = null; lead = false; private shown = false; stunT = 0; frozen = 0; burn = 0; burnD = 0; private burnTick = 0; private cds: number[]; private atk: Atk | null = null; private wind = 0; private tel: Telegraph | null = null; private tx = 0; private tz = 0; private sx = 0; private sz = 0; private locked = false; private glint = false; private struck = false; private rep = 0; private repT = 0;
-  private side = Math.random() < 0.5 ? 1 : -1; private sideT = 0; private goal: { x: number; z: number } | null = null; token = false; private lost = 0; private jam = 0; private detour = 0; dead = 0; private blockT = 0; private dodgeCd = 0; power: number; dmgK: number; barT = 0; private step = 0; speedK = 1; wave = false; summoned = false; private pace = 0; private ux = 0; private uz = 0; private trail: Trail | null = null; private swingT = 0; private stuck = 0; active = true; private lastHurt = 9; private healed = false; quoteT = 0;
+  private side = Math.random() < 0.5 ? 1 : -1; private sideT = 0; private goal: { x: number; z: number } | null = null; token = false; private lost = 0; private jam = 0; private detour = 0; dead = 0; private blockT = 0; private dodgeCd = 0; power: number; dmgK: number; barT = 0; private step = 0; speedK = 1; wave = false; summoned = false; private pace = 0; private ux = 0; private uz = 0; private trail: Trail | null = null; private swingT = 0; private stuck = 0; active = true; bal: Balance | null = null; private lastHurt = 9; private healed = false; quoteT = 0;
 
   constructor(g: Game, id: string, x: number, z: number, o: { room?: number; affix?: Affix | null; sleep?: boolean; alert?: boolean; summoned?: boolean } = {}) {
     this.g = g; this.def = FOES[id]; this.x = x; this.z = z; this.home = { x, z }; this.room = o.room ?? -1; this.boss = !!this.def.boss; this.affix = o.affix ?? null; this.summoned = !!o.summoned; const P = powerOf(g.run), D = DIFFS[g.run.diff], a = this.affix;
     this.power = P; this.max = this.hp = Math.round(this.def.hp * (this.boss ? (2.7 + 0.42 * g.run.level) * Math.pow(2.8, g.run.loop ?? 0) : 1.12 * Math.pow(P, 0.95)) * D.hp * (a?.hp ?? 1) * (this.boss ? omenOf(g.run.omen)?.boss ?? 1 : 1)); this.dmgK = 1.08 * Math.pow(P, this.boss ? 0.42 : 0.72) * D.dmg * (a?.dmg ?? 1); this.poise = this.def.poise * (a ? 1.8 : 1); this.cds = this.def.atk.map(q => q.cd * Math.random() * 0.5); this.speedK = (a?.speed ?? 1) * (0.94 + Math.random() * 0.12) * (g.extra.oath('hate') ? 1.18 : 1);
+    if (this.boss) this.bal = new Balance(Math.sqrt(this.def.poise / 280), g.run.diff);
     this.goo = id.startsWith('gel') ? [0x62d060, 0x50c0e0, 0xff8a28, 0xa878ff, 0xe04868][g.run.level] ?? 0x62d060 : 0;
     const L = this.def.look; this.actor = L.char ? new Model(L) : id === 'ghost' ? new Ghost(a?.color ?? this.def.tint ?? 0x7fd0ff) : id === 'mimic' ? new Mimic() : id === 'araignee' ? new Spider() : this.goo ? new Slime(this.goo, L.scale) : new Golem(L.scale, this.def.tint ?? 0x59d0ff, id === 'golemroi' ? 0x8a7468 : 0xb9b2a6);
     if (a) { this.actor.root.scale.setScalar(a.id === 'colosse' ? 1.42 : 1.18); this.actor.u.uTint.value.set(a.color); this.actor.u.uTintK.value = 0.3; }
@@ -39,7 +41,8 @@ export class Foe {
   get name(): string { return this.affix ? `${this.def.name} ${this.affix.name.toLowerCase()}` : this.def.name; }
   get r(): number { return this.def.r * (this.affix ? 1.15 : 1); }
   get h(): number { return this.def.height * (this.affix ? 1.18 : 1); }
-  get stunned(): boolean { return this.stunT > 0 || this.frozen > 0; }
+  /** Le givre ralentit un boss sans l'arrêter. */
+  get stunned(): boolean { return this.stunT > 0 || this.frozen > 0 && !this.boss; }
   private dist(): number { return Math.hypot(this.g.hero.x - this.x, this.g.hero.z - this.z); }
 
   wake(delay = 0): void {
@@ -75,7 +78,7 @@ export class Foe {
     if (this.gone || (this.st === 'wake' && this.boss)) return 0; if (this.g.arena) { this.g.arena.slap(this, o); return 0; } const g = this.g, h = g.hero; const front = o.ox !== undefined && Math.abs(wrap(Math.atan2(o.ox - this.x, (o.oz ?? 0) - this.z) - this.rot)) < 1.1; this.lastHurt = 0;
     dmg *= g.legend.mul(this, o); if (this.st === 'sleep') dmg *= 1.8; else if (this.def.dodge && o.src === 'melee' && !this.stunned && this.st === 'chase' && this.dodgeCd <= 0 && Math.random() < this.def.dodge * 0.7) { this.dash(Math.atan2(this.x - h.x, this.z - h.z)); g.pop(this.x, this.h, this.z, 'esquive', 'miss'); return 0; }
     if (this.def.block && front && !o.heavy && o.src !== 'bomb' && o.src !== 'skill' && !this.stunned && (this.st === 'chase' || this.st === 'rec' && this.blockT > 0) && Math.random() < this.def.block) {
-      this.blockT = 0.6; this.actor.act('Block_Hit', { time: 0.4 }); g.sound('block', 0.7, 0.9 + Math.random() * 0.2, this.x, this.z); g.fx.burst(this.x + Math.sin(this.rot) * 0.6, 1.3, this.z + Math.cos(this.rot) * 0.6, { n: 9, color: 0xffd890, speed: 5, life: 0.3, size: 0.08 }); dmg *= 0.15; this.poise -= 9; g.pop(this.x, this.h, this.z, 'paré', 'miss');
+      this.blockT = 0.6; this.actor.act('Block_Hit', { time: 0.4 }); g.sound('block', 0.7, 0.9 + Math.random() * 0.2, this.x, this.z); g.fx.burst(this.x + Math.sin(this.rot) * 0.6, 1.3, this.z + Math.cos(this.rot) * 0.6, { n: 9, color: 0xffd890, speed: 5, life: 0.3, size: 0.08 }); dmg *= 0.15; this.poise -= 9; this.bal?.hit(0, 0.03); g.pop(this.x, this.h, this.z, 'paré', 'miss');
     }
     let crit = !!o.crit; const counter = this.stunT > 0 && h.counter > 0 && o.src !== 'bomb'; if (counter) { dmg *= 2.2 * (1 + g.sheet.riposte); crit = true; h.counter = 0; g.stop(0.09); g.sound('crit', 1, 0.8); g.fx.ring(this.x, this.z, 2.4, 0xffe0a0, 0.4); } else if (!crit && Math.random() < g.sheet.crit + (o.src === 'melee' && g.style === 'dagger' ? 0.16 : 0)) crit = true;
     if (!crit && g.duos.sure && o.src !== 'bomb') { crit = true; g.duos.sure = false; } if (crit && !counter) dmg *= 1.6 + g.sheet.critDmg; if (this.def.armor && !this.stunned) dmg *= 1 - this.def.armor; if (this.frozen > 0) dmg *= 1.25; if (this.affix?.id !== 'protecteur' && g.foes.some(f => !f.gone && f.affix?.id === 'protecteur' && f !== this && Math.hypot(f.x - this.x, f.z - this.z) < 7)) { dmg *= 0.35; g.fx.ring(this.x, this.z, 0.9, 0xffe0a0, 0.25); } dmg = Math.max(1, Math.round(dmg)); if (this.def.id === 'voleur') { g.things.drop('coin', this.x, this.z, 2 + g.run.level); if (this.st === 'idle' || this.st === 'patrol') this.st = 'chase'; if (this.dig >= 0) { this.dig = -1; this.purse = 3; } }
@@ -86,16 +89,29 @@ export class Foe {
     g.legend.hit(this, dmg, o); const S = g.sheet; if (S.steal && o.src !== 'bomb') h.heal(dmg * S.steal, true); let e = o.elem; if (!e && o.src !== 'bomb') { if (Math.random() < S.burn) e = 'burn'; else if (Math.random() < S.frost) e = 'frost'; else if (Math.random() < S.shock) e = 'shock'; }
     if (e) { g.duos.elem(this, e, dmg); g.pools.react(this.x, this.z, 0.2, e); } if (e === 'burn') { this.burn = 3; this.burnD = Math.max(this.burnD, dmg * 0.16); } if (e === 'frost') this.freeze(1.1); if (e === 'shock' && !o.quiet) g.chain(this, duo(g, 'supra') ? 4 : 2, dmg * 0.45, 5);
     if (this.bled()) return dmg; if (this.st === 'idle' || this.st === 'patrol' || this.st === 'sleep') { this.st = 'chase'; this.actor.base(this.def.idle); g.alertRoom(this); }
-    if (o.stun) this.stun(o.stun); else { this.poise -= dmg * (o.heavy ? 1.6 : 1) * (o.src === 'melee' ? 1.1 : 0.9) / (this.boss ? 1 : Math.pow(this.power, 0.9)); if (this.poise <= 0 && this.def.poise < 900) { this.poise = this.def.poise * (this.affix ? 1.8 : 1); if (this.boss) { this.stun(2.6); g.pop(this.x, this.h + 0.4, this.z, 'DÉSÉQUILIBRÉ', 'counter'); g.sound('perfect', 0.8, 0.7); } else if (this.st !== 'stun') { this.cancel(); this.st = 'stun'; this.t = 0.42; this.actor.act(Math.random() < 0.5 ? 'Hit_A' : 'Hit_B', { time: 0.42 }); } } }
+    if (this.bal) this.sway(dmg * (o.heavy ? 1.3 : 1) / this.max, (o.stun ?? 0) * 0.12); else if (o.stun) this.stun(o.stun); else { this.poise -= dmg * (o.heavy ? 1.6 : 1) * (o.src === 'melee' ? 1.1 : 0.9) / Math.pow(this.power, 0.9); if (this.poise <= 0 && this.def.poise < 900) { this.poise = this.def.poise * (this.affix ? 1.8 : 1); if (this.st !== 'stun') { this.cancel(); this.st = 'stun'; this.t = 0.42; this.actor.act(Math.random() < 0.5 ? 'Hit_A' : 'Hit_B', { time: 0.42 }); } } }
     if (this.boss) { const p = this.hp < this.max * 0.33 ? 2 : this.hp < this.max * 0.66 ? 1 : 0; if (p > this.phase) { this.phase = p; if (this.twin) this.twin.phase = p; g.bossPhase(this); } } return dmg;
   }
-  freeze(t: number): void { if (this.gone) return; this.frozen = Math.max(this.frozen, this.boss ? t * 0.35 : t); this.g.fx.shards(this.x, this.z, 0xa0e0ff, 5, 0.8, 0.16, 2.5); }
+  freeze(t: number): void { if (this.gone) return; this.frozen = Math.max(this.frozen, this.boss ? t * 0.6 : t); this.sway(0, t * 0.08); this.g.fx.shards(this.x, this.z, 0xa0e0ff, 5, 0.8, 0.16, 2.5); }
   /** Le corps encaisse dans le sens du coup. */
   private flinch(dx: number, dz: number, p: number): void { const c = Math.cos(this.rot), n = Math.sin(this.rot), m = p / (this.boss ? 2.6 : 1); this.actor.kick?.((dx * c - dz * n) * m, (dx * n + dz * c) * m, 1); }
+  /** Ébranle un boss : sa jauge baisse, et il ne s'ouvre que lorsqu'elle est vide. */
+  private sway(hp: number, jolt = 0): void {
+    const b = this.bal, g = this.g; if (!b || this.gone || this.stunT > 0) return; const t = b.hit(hp, jolt); if (!t) return;
+    this.halt(t); g.pop(this.x, this.h + 0.4, this.z, 'DÉSÉQUILIBRÉ', 'counter'); g.sound('perfect', 0.8, 0.7); g.fx.ring(this.x, this.z, 2.6, 0xffe0a0, 0.4); g.hint('equilibre', 'Boss déséquilibré : frappe fort, l’ouverture est courte. Il se relève avec une onde, puis tient bon quelques secondes.');
+  }
+  /** Fin de l'ouverture : une onde annoncée au sol chasse le héros, et le combat reprend. */
+  private rise(): void {
+    const g = this.g, { x, z } = this; this.st = 'rec'; this.t = 0.95; this.actor.act('Taunt', { time: 0.95 }); g.sound('roar', 0.7, 1.15, x, z); g.fx.pillar(x, z, 1, 4, 0xffa040, 0.7);
+    g.combat.zone('circle', x, z, 0, 4.2, 0, 0.75, 13 * this.dmgK, { owner: this, knock: 12 }, () => { if (this.gone) return; g.fx.ring(x, z, 4.4, 0xffb060, 0.45); g.fx.burst(x, 0.3, z, { n: 34, color: 0xffb060, color2: 0x8a5a30, speed: 9, up: 1.5, life: 0.5, size: 0.2 }); g.sound('slam', 0.9, 0.8, x, z); g.shakeAt(x, z, 0.4); });
+  }
   private nerve = 0;
-  stun(t: number): void {
-    if (this.gone) return; if (this.def.id === 'rival') { if (this.nerve > this.g.time) return; this.nerve = this.g.time + 4.5; t = Math.min(t, 1.1); }
-    this.cancel(); this.stunT = Math.max(this.stunT, this.boss ? Math.min(t, 2.6) : t); this.st = 'stun'; this.t = this.stunT; this.actor.act('Hit_B', { time: 0.5 }); }
+  /** Une compétence n'arrête pas un boss, elle l'ébranle. Seule une parade parfaite (`parry`) le stoppe net. */
+  stun(t: number, parry = false): void {
+    if (this.gone) return; if (this.boss && !parry) { this.sway(0, t * 0.12); return; } if (this.def.id === 'rival') { if (this.nerve > this.g.time) return; this.nerve = this.g.time + 4.5; t = Math.min(t, 1.1); }
+    this.halt(t);
+  }
+  private halt(t: number): void { this.cancel(); this.stunT = Math.max(this.stunT, t); this.st = 'stun'; this.t = this.stunT; this.actor.act('Hit_B', { time: 0.5 }); }
   /** Annule l'attaque en cours et son annonce au sol. */
   /** Disparaît sans mourir. */
   vanish(): void { this.cancel(); this.gone = true; this.st = 'dead'; this.dead = 9; this.actor.u.uDis.value = 1; }
@@ -172,9 +188,9 @@ export class Foe {
     if (this.gone) { this.dead += dt; A.sway?.(0, 0); A.update(dt); this.swingT = 0; this.blade(dt); if (this.dead > (this.boss ? 1.4 : 0.9)) A.u.uDis.value = Math.min(1, A.u.uDis.value + dt * (this.boss ? 0.55 : 0.9)); this.shift(dt); return; }
     // Loin du héros : ni animation ni décision, pour garder un jeu fluide.
     const cell = g.grid.idx(this.x, this.z), lit = this.def.phase || cell < 0 || g.world.seen[cell] > 0; R.visible = d < 24 && !!lit; if (d > 30 && !this.boss) { A.root.visible = false; return; }
-    this.barT = Math.max(0, this.barT - dt); this.dodgeCd -= dt; this.blockT -= dt; if (this.affix) this.power2(dt, d); for (let i = 0; i < this.cds.length; i++) this.cds[i] -= dt * (this.frozen > 0 ? 0 : 1);
+    this.barT = Math.max(0, this.barT - dt); this.dodgeCd -= dt; this.blockT -= dt; if (this.affix) this.power2(dt, d); for (let i = 0; i < this.cds.length; i++) this.cds[i] -= dt * (this.frozen > 0 ? (this.boss ? 0.7 : 0) : 1); if (this.bal?.tick(dt)) { this.stunT = 0; this.rise(); }
     if (this.burn > 0) { this.burn -= dt; this.burnTick -= dt; if (Math.random() < dt * 22) g.fx.burst(this.x, this.h * 0.45, this.z, { n: 1, color: 0xffa040, color2: 0xff3a10, speed: 0.8, up: 2.6, life: 0.55, size: 0.22, grav: -2, spread: this.r * 0.7 }); if (this.burnTick <= 0) { this.burnTick = 0.5; const b = Math.max(1, Math.round(this.burnD)); this.hp -= b; g.number(this.x, this.h * 0.7, this.z, b, 'burn'); this.barT = 3; if (this.bled()) return; } } else this.burnD = 0;
-    if (this.frozen > 0) { this.frozen -= dt; A.u.uTint.value.set(0x80d0ff); A.u.uTintK.value = 0.75; if (this.frozen <= 0) { A.u.uTintK.value = this.affix ? 0.3 : 0; if (this.affix) A.u.uTint.value.set(this.affix.color); g.fx.shards(this.x, this.z, 0xa0e0ff, 7, 1, 0.18, 3); } this.shift(dt); this.place(); return; }
+    if (this.frozen > 0) { this.frozen -= dt; A.u.uTint.value.set(0x80d0ff); A.u.uTintK.value = 0.75; if (this.frozen <= 0) { A.u.uTintK.value = this.affix ? 0.3 : 0; if (this.affix) A.u.uTint.value.set(this.affix.color); g.fx.shards(this.x, this.z, 0xa0e0ff, 7, 1, 0.18, 3); } if (!this.boss) { this.shift(dt); this.place(); return; } }
     if (this.stunT > 0) { this.stunT -= dt; const k = U(g.time * 4 + this.id); if (Math.random() < dt * 14) g.fx.burst(this.x + k[0] * 0.5, this.h + 0.1, this.z + k[1] * 0.5, { n: 1, color: 0xffe27a, speed: 0.2, life: 0.4, size: 0.16, grav: 0 }); }
     this.quoteT -= dt; this.t -= dt; const an = Math.atan2(h.x - this.x, h.z - this.z); const turn = (rate: number, to = an) => { this.rot += Math.max(-rate * dt, Math.min(rate * dt, wrap(to - this.rot))); }; let mx = 0, mz = 0, sp = 0;
     const los = !h.dead && d < 26 && (!!this.def.phase || g.grid.clear(this.x, this.z, h.x, h.z));
@@ -213,7 +229,7 @@ export class Foe {
     }
     if (this.st === 'dead') return; // renvoi de coup mortel pendant l'attaque
     { // vitesse progressive : un corps lourd met plus de temps à partir et à s'arrêter
-      const l = Math.hypot(mx, mz) || 1, k = sp > 0 ? sp * this.speedK : 0, w = this.stunned || this.st === 'wind' && !k ? 0.05 : this.boss || this.def.id === 'golem' ? 0.16 : 0.09, e = 1 - Math.exp(-dt / w); this.ux += ((mx / l) * k - this.ux) * e; this.uz += ((mz / l) * k - this.uz) * e; this.pace = Math.hypot(this.ux, this.uz);
+      const l = Math.hypot(mx, mz) || 1, k = sp > 0 ? sp * this.speedK * (this.frozen > 0 ? 0.65 : 1) : 0, w = this.stunned || this.st === 'wind' && !k ? 0.05 : this.boss || this.def.id === 'golem' ? 0.16 : 0.09, e = 1 - Math.exp(-dt / w); this.ux += ((mx / l) * k - this.ux) * e; this.uz += ((mz / l) * k - this.uz) * e; this.pace = Math.hypot(this.ux, this.uz);
       if (this.pace > 0.06) {
         const x0 = this.x, z0 = this.z; g.grid.move(this, this.def.phase ? 0.3 : this.r * 0.8, this.ux * dt, this.uz * dt, this.def.phase);
         // Il pousse contre un meuble sans avancer : il passe par le chemin calculé pendant une seconde.
