@@ -1,0 +1,14 @@
+// Captures de tous les écrans : node scripts/screens.mjs préfixe
+import puppeteer from 'puppeteer-core';
+const out = process.argv[2]; const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--mute-audio'], defaultViewport: { width: 1366, height: 768 } });
+const p = await b.newPage(); await p.evaluateOnNewDocument(() => { window.WebSocket = class extends EventTarget { send() {} close() {} }; }); p.on('pageerror', e => console.log('ERREUR', (e.stack ?? e.message).slice(0, 500))); p.on('console', m => { if (m.type() === 'error') console.log(m.text().slice(0, 300)); });
+const wait = ms => new Promise(r => setTimeout(r, ms)), shot = n => p.screenshot({ path: `${out}${n}.jpg`, type: 'jpeg', quality: 82 }); const T = Date.now();
+await p.goto('http://localhost:5199/'); await p.waitForFunction('document.querySelector(".screen.title, .screen.on")', { timeout: 40000 }); console.log('titre après', Date.now() - T, 'ms'); await wait(1500); await shot('titre');
+const click = async t => { const ok = await p.evaluate(t => { const e = [...document.querySelectorAll('.screen button')].find(b => b.textContent.includes(t)); e?.click(); return !!e; }, t); if (!ok) console.log('bouton absent', t); await wait(700); };
+console.log(await p.evaluate(() => [...document.querySelectorAll('.screen button')].map(b => b.textContent).join(' | ')));
+await click('Nouvelle'); await wait(900); for (const h of ['Artificier', 'Chevalier', 'Mage']) { await click(h); await wait(900); await shot(h); }
+await p.goto('http://localhost:5199/?t=1&h=mage&lvl=9&s=5&q=moyen'); await p.waitForFunction('window.ready', { timeout: 40000 });
+await p.evaluate(() => { const g = window.game; if (g.state === 'cine') window.step(230); g.run.relics.push('coeur', 'dent', 'phenix'); g.run.bless.push(1); g.refresh(); });
+for (const [n, a] of [['talents', 'skills'], ['sac', 'inv'], ['carte', 'bigMap'], ['touches', 'keys'], ['options', 'options'], ['pause', 'pause'], ['mort', 'dead'], ['victoire', 'win']]) { const r = await p.evaluate(a => { try { const u = window.game.ui; u[a].call(u, () => {}); return ''; } catch (e) { return String(e.stack).slice(0, 300); } }, a); if (r) console.log(n, r); await wait(300); await shot(n); }
+for (const k of ['merchant', 'shrine']) { const r = await p.evaluate(k => { const g = window.game; let t = g.things.list.find(q => q.kind === k); if (!t) { g.things.make?.(k); t = g.things.list.find(q => q.kind === k); } if (!t) return k + ' absent : ' + g.things.list.map(q => q.kind).join(','); g.ui[k === 'merchant' ? 'shop' : 'shrine'](t); return ''; }, k); if (r) console.log(r); await wait(300); await shot(k); }
+await b.close();

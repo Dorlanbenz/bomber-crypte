@@ -1,0 +1,27 @@
+{
+  "name": "bomber-crypte",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Action-RPG de donjon en 3D, suite de BomberBUT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "exe": "npm run build && node scripts/exe.mjs",
+    "tel": "npm run build && vite preview",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/cinzel": "^5.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@iconify-json/game-icons": "^1.2.4",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "puppeteer-core": "^26.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

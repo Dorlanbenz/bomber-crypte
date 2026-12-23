@@ -1,0 +1,12 @@
+node_modules/
+dist/
+# Fabriqués par « npm run exe »
+BomberCrypte.exe
+launcher/jeu.pak
+# Sauvegarde et données locales
+BomberCrypte-donnees/
+.claude/
+docs/SUIVI.md
+.env
+.env.*
+*.log

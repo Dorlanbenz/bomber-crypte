@@ -1,0 +1,181 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+/** Uniformes partagés par tous les matériaux du jeu. */
+export const U = {
+  uTime: { value: 0 },
+  uHero: { value: new THREE.Vector3() },
+  uVis: { value: null as THREE.Texture | null },
+  uVisSize: { value: new THREE.Vector2(1, 1) },
+  uFogCol: { value: new THREE.Color(0x0a0c14) },
+  uFogH: { value: 0.0 },
+  uRim: { value: new THREE.Color(0x88aaff) },
+  uCut: { value: 1 },
+  uSight: { value: 26 },
+};
+
+export interface PrepOpts { cut?: boolean; char?: boolean; sway?: boolean; glow?: number; }
+export interface CharUniforms { uFlash: { value: number }; uDis: { value: number }; uTint: { value: THREE.Color }; uTintK: { value: number }; }
+
+/**
+ * Greffe sur un matériau PBR standard : brouillard de guerre, brume, découpe
+ * des murs qui cachent le héros, liseré de lumière et dissolution des morts.
+ */
+export function prep<M extends THREE.Material>(mat: M, o: PrepOpts = {}, own?: CharUniforms): M {
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, U, own ?? {});
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vWP; varying vec3 vOP; uniform float uTime;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${o.sway ? 'transformed.z += sin(uTime*1.3+position.x*1.5+position.y*1.2)*.05*clamp(3.6-position.y,0.,1.5);' : ''}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 wp_ = vec4(transformed,1.);
+        #ifdef USE_INSTANCING
+          wp_ = instanceMatrix*wp_;
+        #endif
+        vWP = (modelMatrix*wp_).xyz; vOP = position;`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vWP; varying vec3 vOP;
+        uniform vec3 uHero, uFogCol, uRim; uniform sampler2D uVis; uniform vec2 uVisSize; uniform float uTime, uCut, uFogH, uSight;
+        ${o.char ? 'uniform float uFlash, uDis, uTintK; uniform vec3 uTint;' : ''}
+        float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+        float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+          return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+                     mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
+        float bayer(vec2 p){ivec2 q=ivec2(p)&3;int i=q.x+q.y*4;
+          int m[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return (float(m[i])+.5)/16.;}`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        ${o.cut ? `{ vec3 cd=uHero+vec3(0.,1.,0.)-cameraPosition; float L=length(cd); cd/=L; vec3 pv=vWP-cameraPosition; float t=dot(pv,cd);
+          float d=length(pv-cd*t);
+          if(uCut>.5 && t<L-1.1 && vWP.y>.22){ float k=smoothstep(2.4,4.4,d); if(k<bayer(gl_FragCoord.xy)) discard; } }` : ''}
+        ${o.char ? 'float dn = n3(vOP*9.); if(uDis>0. && dn<uDis) discard;' : ''}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        ${o.char ? `{ float g=n3(vOP*7.)*.55+n3(vOP*23.)*.45; float lum=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+          diffuseColor.rgb=mix(vec3(lum),diffuseColor.rgb,.82)*(.55+.62*g); }` : ''}`)
+      .replace('#include <opaque_fragment>', `
+        ${o.char ? `{ float fr=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.6);
+          outgoingLight += uRim*fr*.55*(.4+.6*clamp(normal.y,0.,1.));
+          outgoingLight = mix(outgoingLight, uTint*(.35+fr*1.6), uTintK);
+          outgoingLight += vec3(1.,.85,.7)*uFlash*(.35+fr*1.4);
+          if(uDis>0.) outgoingLight += vec3(1.5,.7,.25)*smoothstep(uDis+.13,uDis,dn)*2.; }` : ''}
+        { float vis = texture2D(uVis, vWP.xz/uVisSize).r;
+          float hd = length(vWP.xz-uHero.xz);
+          float dark = 1.-smoothstep(uSight*.6,uSight*1.25,hd);
+          float hf = clamp(1.-vWP.y/2.2,0.,1.); float w = n3(vec3(vWP.xz*.32+uTime*.12,uTime*.1))*.75+n3(vec3(vWP.xz*.9-uTime*.1,uTime*.15))*.25;
+          outgoingLight = mix(outgoingLight, uFogCol*(.6+w), clamp(hf*w*uFogH + (1.-dark)*.35,0.,.9));
+          outgoingLight *= vis*vis*(.18+.82*dark); }
+        #include <opaque_fragment>`);
+  };
+  const key = JSON.stringify(o);
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+const loader = new GLTFLoader();
+const texLoader = new THREE.TextureLoader();
+
+export const lib = {
+  chars: new Map<string, THREE.Object3D>(),
+  arms: new Map<string, THREE.Object3D>(),
+  decor: new Map<string, THREE.Object3D>(),
+  props: new Map<string, THREE.Object3D>(),
+  clips: new Map<string, THREE.AnimationClip>(),
+};
+
+const CHARS = ['Knight', 'Mage', 'Rogue_Hooded', 'Barbarian', 'Skeleton_Minion', 'Skeleton_Warrior', 'Skeleton_Mage', 'Skeleton_Rogue'];
+const ARMS = ['sword_1handed', 'sword_2handed_color', 'axe_1handed', 'axe_2handed', 'dagger', 'crossbow_1handed', 'crossbow_2handed', 'staff', 'wand', 'spellbook_open',
+  'shield_square_color', 'shield_spikes_color', 'shield_round_color', 'shield_badge_color', 'smokebomb', 'arrow', 'Skeleton_Axe', 'Skeleton_Blade', 'Skeleton_Crossbow',
+  'Skeleton_Shield_Large_A', 'Skeleton_Shield_Large_B', 'Skeleton_Shield_Small_A', 'Skeleton_Staff', 'Skeleton_Arrow'];
+const DECOR = ['antique_ceramic_vase_01', 'book_encyclopedia_set_01', 'boulder_01', 'brass_candleholders', 'brass_goblets', 'brass_vase_02', 'gothic_coffee_table', 'gothic_statue',
+  'large_castle_door', 'large_iron_gate', 'lion_head', 'marble_bust_01', 'ornate_medieval_mace', 'rock_07', 'root_cluster_01', 'stone_fire_pit', 'treasure_chest',
+  'wine_barrel_01', 'wooden_bookshelf_worn', 'wooden_crate_01', 'wooden_lantern_01', 'kite_shield'];
+
+const LOWER = /^(root|hips|upperleg|lowerleg|foot|toes)/;
+
+function std(m: THREE.Material): THREE.MeshStandardMaterial {
+  const s = m as THREE.MeshStandardMaterial;
+  if (s.map) s.map.anisotropy = 4;
+  return s;
+}
+
+/** Charge tout le jeu ; `onProgress` reçoit une valeur de 0 à 1. */
+export async function loadAll(onProgress: (k: number) => void): Promise<void> {
+  const jobs: [string, (g: GLTF) => void][] = [];
+  jobs.push(['chars/anims', (g) => {
+    for (const c of g.animations) {
+      // On garde les rotations, et la position du bassin seulement : les proportions modifiées restent intactes
+      const tracks = c.tracks.filter(t => /\.quaternion$/.test(t.name) || /^(hips|root)\.position$/.test(t.name));
+      const low = tracks.filter(t => LOWER.test(t.name)), up = tracks.filter(t => !LOWER.test(t.name));
+      lib.clips.set(c.name + '|l', new THREE.AnimationClip(c.name + '|l', c.duration, low));
+      lib.clips.set(c.name + '|u', new THREE.AnimationClip(c.name + '|u', c.duration, up));
+    }
+  }]);
+  for (const n of CHARS) jobs.push(['chars/' + n, g => { lib.chars.set(n, g.scene); }]);
+  for (const n of ARMS) jobs.push(['arms/' + n, g => {
+    g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; const s = std(m.material as THREE.Material); s.roughness = 0.42; s.metalness = 0.55; s.color.setScalar(1.05); prep(s); } });
+    lib.arms.set(n, g.scene);
+  }]);
+  jobs.push(['props', g => {
+    let shared: THREE.MeshStandardMaterial | null = null;
+    for (const c of [...g.scene.children]) {
+      c.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { if (!shared) { shared = prep(std(m.material as THREE.Material), { cut: true }); shared.roughness = 0.85; shared.metalness = 0.05; shared.color.setScalar(0.72); } m.material = shared; m.castShadow = m.receiveShadow = true; } });
+      c.removeFromParent(); lib.props.set(c.name, c);
+    }
+  }]);
+  for (const n of DECOR) jobs.push(['decor/' + n, g => {
+    g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { prep(std(m.material as THREE.Material), { cut: true }); m.castShadow = m.receiveShadow = true; } });
+    lib.decor.set(n, g.scene);
+  }]);
+  let done = 0;
+  // Quatre chargements à la fois pour ménager la mémoire
+  const queue = [...jobs];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let j = queue.shift(); j; j = queue.shift()) { j[1](await loader.loadAsync(`./a/${j[0]}.glb`)); onProgress(++done / jobs.length); }
+  }));
+}
+
+const texCache = new Map<string, THREE.Texture>();
+export async function tex(id: string, srgb = false): Promise<THREE.Texture> {
+  const hit = texCache.get(id); if (hit) return hit;
+  const t = await texLoader.loadAsync(`./a/tex/${id}.webp`);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(id, t); return t;
+}
+
+export function freeTex(keep: Set<string>): void {
+  for (const [k, t] of texCache) if (!keep.has(k.replace(/_[dnr]$/, ''))) { t.dispose(); texCache.delete(k); }
+}
+
+/** Matériau de pierre (diffuse, relief, occlusion/rugosité/métal). */
+export async function stone(id: string, tint: number, rough: number, normal: number, cut: boolean): Promise<THREE.MeshStandardMaterial> {
+  const [d, n, r] = await Promise.all([tex(id + '_d', true), tex(id + '_n'), tex(id + '_r')]);
+  return prep(new THREE.MeshStandardMaterial({
+    map: d, normalMap: n, aoMap: r, roughnessMap: r, metalnessMap: r, metalness: 0, roughness: rough,
+    color: tint, vertexColors: true, normalScale: new THREE.Vector2(normal, normal),
+  }), { cut });
+}
+
+/** Copie d'un modèle de la bibliothèque (géométrie et matériaux partagés). */
+export function clone(kind: 'arms' | 'decor' | 'props', name: string): THREE.Object3D {
+  const o = lib[kind].get(name);
+  if (!o) throw new Error(`Modèle absent : ${kind}/${name}`);
+  return o.clone(true);
+}
+
+/** Regroupe N copies d'un modèle en InstancedMesh : un seul appel de dessin par matériau. */
+export function instances(src: THREE.Object3D, mats: THREE.Matrix4[]): THREE.InstancedMesh[] {
+  const out: THREE.InstancedMesh[] = [];
+  src.updateMatrixWorld(true);
+  src.traverse(o => {
+    const m = o as THREE.Mesh; if (!m.isMesh) return;
+    const im = new THREE.InstancedMesh(m.geometry, m.material, mats.length);
+    const t = new THREE.Matrix4();
+    mats.forEach((M, i) => im.setMatrixAt(i, t.multiplyMatrices(M, m.matrixWorld)));
+    im.castShadow = im.receiveShadow = true; im.computeBoundingSphere();
+    out.push(im);
+  });
+  return out;
+}
