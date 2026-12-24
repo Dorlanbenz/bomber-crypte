@@ -5,6 +5,7 @@ import { beast } from '../render/beasts.ts';
 import { AFFIXES, FOES, type Affix, type Atk, type FoeDef } from '../data/foes.ts';
 import { LEVELS } from '../data/levels.ts';
 import { orb, Trail, type Telegraph } from '../render/fx.ts';
+import { corps } from '../render/who.ts';
 import { Model, type Actor } from '../render/model.ts';
 import { Slime, Spider } from '../render/critter.ts';
 import { Ghost, Golem, Mimic } from '../render/special.ts';
@@ -34,7 +35,7 @@ export class Foe {
     this.power = P; this.max = this.hp = Math.round(this.def.hp * (this.boss ? (2.7 + 0.42 * g.run.level) * Math.pow(2.8, g.run.loop ?? 0) : 1.12 * Math.pow(P, 0.95)) * D.hp * (a?.hp ?? 1) * (this.boss ? (omenOf(g.run.omen)?.boss ?? 1) * (1 + 0.07 * (g.run.edge ?? 0)) : 1)); this.dmgK = 1.08 * (this.boss ? 1 + 0.045 * (g.run.edge ?? 0) : 1) * Math.pow(P, this.boss ? 0.42 : 0.72) * D.dmg * (a?.dmg ?? 1); this.poise = this.def.poise * (a ? 1.8 : 1); this.cds = this.def.atk.map(q => q.cd * Math.random() * 0.5); this.speedK = (a?.speed ?? 1) * (0.94 + Math.random() * 0.12) * (g.extra.oath('hate') ? 1.18 : 1);
     if (this.boss) this.bal = new Balance(Math.sqrt(this.def.poise / 280), g.run.diff);
     this.goo = id.startsWith('gel') ? [0x62d060, 0x50c0e0, 0xff8a28, 0xa878ff, 0xe04868][g.run.level] ?? 0x62d060 : 0;
-    const L = this.def.look; this.actor = L.char ? new Model(L) : beast(id, L.scale, this.def.tint) ?? (id === 'ghost' ? new Ghost(a?.color ?? this.def.tint ?? 0x7fd0ff) : id === 'mimic' ? new Mimic() : id === 'araignee' ? new Spider() : this.goo ? new Slime(this.goo, L.scale) : new Golem(L.scale, this.def.tint ?? 0x59d0ff, id === 'golemroi' ? 0x8a7468 : 0xb9b2a6));
+    const L = this.def.look; this.actor = L.char ? new Model(L) : corps(id, L.scale, this.goo, () => beast(id, L.scale, this.def.tint) ?? (id === 'ghost' ? new Ghost(a?.color ?? this.def.tint ?? 0x7fd0ff) : id === 'mimic' ? new Mimic() : id === 'araignee' ? new Spider() : this.goo ? new Slime(this.goo, L.scale) : new Golem(L.scale, this.def.tint ?? 0x59d0ff, id === 'golemroi' ? 0x8a7468 : 0xb9b2a6)));
     if (a) { this.actor.root.scale.setScalar(a.id === 'colosse' ? 1.42 : 1.18); this.actor.u.uTint.value.set(a.color); this.actor.u.uTintK.value = 0.3; }
     if (this.actor.blade && this.def.atk.some(q => q.melee)) this.trail = new Trail(g.eng.scene); this.actor.onStep = i => this.foot(i); this.actor.root.position.set(x, 0, z); g.eng.scene.add(this.actor.root); this.actor.base(this.def.idle);
     if (o.sleep && L.char) { this.st = 'sleep'; this.actor.base(Math.random() < 0.6 ? 'Skeletons_Inactive_Floor_Pose' : 'Skeleton_Inactive_Standing_Pose'); } if (o.alert) this.st = 'chase';
@@ -47,7 +48,7 @@ export class Foe {
   private dist(): number { return Math.hypot(this.g.hero.x - this.x, this.g.hero.z - this.z); }
 
   wake(delay = 0): void {
-    if (this.gone || (this.st !== 'sleep' && this.st !== 'idle' && this.st !== 'patrol')) return; const wasSleep = this.st === 'sleep'; this.st = 'wake'; this.lost = 0; const d = wasSleep ? 0.9 : 0.25; this.t = d + delay;
+    if (this.gone || this.quiet > 0 || (this.st !== 'sleep' && this.st !== 'idle' && this.st !== 'patrol')) return; const wasSleep = this.st === 'sleep'; this.st = 'wake'; this.lost = 0; const d = wasSleep ? 0.9 : 0.25; this.t = d + delay;
     if (wasSleep) this.g.combat.after(delay, () => { if (!this.gone) { this.actor.act('Skeletons_Awaken_Standing', { time: 0.9 }); this.actor.base(this.def.idle); this.g.sound('bone', 0.5, 0.8, this.x, this.z); } }); else this.g.combat.after(delay, () => { if (!this.gone) { this.g.pop(this.x, this.h + 0.3, this.z, '!', 'alert'); this.g.sound('alert', 0.35, 1, this.x, this.z); } });
   }
   /** Couleur de la gelée, 0 pour les autres. */
@@ -202,9 +203,10 @@ export class Foe {
     switch (this.st) {
       case 'sleep': if (d < 3.4 && los) { this.wake(); g.alertRoom(this); } break;
       case 'idle': case 'patrol': {
-        const near = d < 2.6, front = Math.abs(wrap(an - this.rot)) < 1.25; if (los && !h.dead && (near || (front && d < 10.5) || (d < 5.5))) { this.wake(); g.alertRoom(this); break; }
+        if (this.quiet > 0) this.quiet -= dt;
+        const near = d < 2.6, front = Math.abs(wrap(an - this.rot)) < 1.25; if (los && this.quiet <= 0 && !h.dead && (near || (front && d < 10.5) || (d < 5.5))) { this.wake(); g.alertRoom(this); break; }
         if (this.st === 'idle') { if (this.t <= 0) { if (Math.random() < 0.6 && !this.boss) { const q = g.grid.free(this.home.x + (Math.random() - 0.5) * 7, this.home.z + (Math.random() - 0.5) * 7); if (g.grid.clear(this.x, this.z, q.x, q.z, true)) { this.goal = q; this.st = 'patrol'; this.t = 5; } else this.t = 1; } else { this.t = 1 + Math.random() * 3; } } }
-        else if (this.goal) { const gx = this.goal.x - this.x, gz = this.goal.z - this.z, l = Math.hypot(gx, gz); if (l < 0.4 || this.t <= 0) { this.st = 'idle'; this.t = 1.5 + Math.random() * 3; } else { mx = gx / l; mz = gz / l; sp = this.def.speed * 0.38; turn(5, Math.atan2(gx, gz)); } } break;
+        else if (this.goal) { const gx = this.goal.x - this.x, gz = this.goal.z - this.z, l = Math.hypot(gx, gz); if (l < 0.4 || this.t <= 0) { this.st = 'idle'; this.t = 1.5 + Math.random() * 3; } else { mx = gx / l; mz = gz / l; sp = this.def.speed * (this.quiet > 0 ? 0.95 : 0.38); turn(5, Math.atan2(gx, gz)); } } break;
       }
       case 'wake': turn(7); if (this.t <= 0) this.st = 'chase'; break;
       case 'chase': {
@@ -270,6 +272,8 @@ export class Foe {
     for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { if (!u && !v) continue; const i = (y + v) * w + x + u, q = F[i]; if (q === undefined || q < 0 || g.grid.gates.has(i)) continue; if (u && v && (F[y * w + x + u] < 0 || F[(y + v) * w + x] < 0)) continue; const s = q + (g.combat.danger.has(i) && this.def.poise < 100 ? 30 : 0) + (u && v ? 0.4 : 0); if (s < b) { b = s; bx = x + u; by = y + v; } }
     if (bx < 0) return null; const dx = mid(bx) - this.x, dz = mid(by) - this.z, l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l];
   }
+  /** Trop près des maisons : il lâche l'affaire et rentre chez lui. */
+  quiet = 0; calm(): void { if (this.st !== 'chase' && this.st !== 'idle' && this.st !== 'patrol') return; this.quiet = 6; this.goal = { ...this.home }; this.st = 'patrol'; this.t = 14; }
   get removable(): boolean { return this.gone && this.actor.u.uDis.value >= 1; }
   dispose(): void { this.trail?.dispose(); this.tel?.end(); this.actor.dispose(); }
 }

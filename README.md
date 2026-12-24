@@ -122,6 +122,8 @@ npm run dev
 ## Crédits
 
 - Personnages, armes et petits objets : [KayKit](https://kaylousberg.com), Kay Lousberg, CC0.
+- Personnages, créatures et animaux réalistes : [Grab3D](https://grab3d.com), CC0, en partie générés par IA.
+- Animations des habitants : [Quaternius](https://quaternius.com), CC0.
 - Textures et décors : [Poly Haven](https://polyhaven.com), CC0.
 - Musiques : [PeriTune](https://peritune.com), CC BY 4.0, détail dans [docs/MUSIQUES.md](docs/MUSIQUES.md).
 - Icônes : [game-icons.net](https://game-icons.net), Lorc, Delapouite et les autres auteurs du site, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recolorées.

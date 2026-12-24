@@ -26,7 +26,7 @@ export class Body {
   update(dt: number): void {
     let v = 0; const G = this.goal;
     if (G) { const dx = G.x - this.x, dz = G.z - this.z, l = Math.hypot(dx, dz), s = G.v * dt; if (l <= s + 0.02) { this.x = G.x; this.z = G.z; this.goal = null; } else { this.x += (dx / l) * s; this.z += (dz / l) * s; this.look = Math.atan2(dx, dz); v = G.v; } }
-    this.rot += wrap(this.look - this.rot) * Math.min(1, dt * 9); if (!this.hold) this.m.loco(v, 0, 'Running_A', 'Walking_A'); if (!v && !this.hold) this.m.base(this.idle, { fade: 0.25 });
+    this.rot += wrap(this.look - this.rot) * Math.min(1, dt * 9); if (!this.hold) { if (v > 0) this.m.loco(v, 0, 'Running_A', 'Walking_A'); else this.m.base(this.idle, { fade: 0.25 }); } // une seule base par image : l'alternance marche/attente relançait le fondu et faisait trembler
     const r = this.m.root; r.position.set(this.x, this.y, this.z); r.rotation.y = this.rot; this.m.update(dt); if (!this.own) { const h = this.g.hero; h.x = this.x; h.z = this.z; h.rot = this.rot; }
   }
   /** Pose tenue jusqu'à la prochaine consigne : assis, à terre, en train de lire… */
@@ -68,6 +68,8 @@ export class Director {
   private last = 'zero';
   me(): LookDef { const s = this.g.run.story; return s && civil(s) ? CAST.zero.look : heroLook(this.g.run.hero); }
   /** Voix off, sans visage. */
+  /** Un inconnu parle : un habitant sans portrait. */
+  speak(name: string, text: string, col = '#efe2c4', pitch = 1): Beat { if (this.fast) return; this.talk.line(name, col, '', text, pitch, false); return () => this.talk.next; }
   tell(text: string): Beat { if (this.fast) return; this.talk.line('', '#efe2c4', '', text, 1, false); return () => this.talk.next; }
   choose(list: Pick[], must = false, q = ''): Beat { this.picked = 0; if (this.fast && !must) return; this.talk.choose(list, must, q, i => { this.picked = i; }); return () => this.talk.next; }
   /** Plan : `cut` coupe, sinon la caméra glisse à la vitesse `rate`. `drift` : lente rotation, pour que rien ne soit figé. */

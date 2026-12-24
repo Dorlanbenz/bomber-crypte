@@ -1,4 +1,5 @@
 import { Rng } from './rng.ts';
+import type { Town } from '../story/sites.ts';
 import type { House, Paint } from '../render/outdoor.ts';
 
 /** Taille d'une case en unités 3D. */
@@ -17,11 +18,15 @@ export interface Dungeon {
   /** Piliers bas, pour les grilles vues de haut. */
   low?: boolean;
   /** Extérieur : maisons, cases pavées, cases sans arbre, décor peint en plus. */
+  /** Pays ouvert : décor dressé quartier par quartier, pour ne dessiner que les plus proches. */
+  open?: boolean; /** Gros rochers des entrées de grotte (PC) : x, z, tour, taille, modèle. */ rocs?: [number, number, number, number, 'falaise' | 'falaise2' | 'rochers'][]; quartiers?: { houses: House[]; paint: (P: Paint, L: Paint) => void }[];
   houses?: House[]; pave?: Set<number>; bare?: Set<number>; paint?: (P: Paint, L: Paint) => void;
   /** Lumières fixes : x, y, z, couleur, force, portée, hauteur de flamme (0 = sans flamme). */
   lamps?: [number, number, number, number, number, number, number][];
   /** Sols pavés dehors, en mètres : ovale [x, z, rayon x, rayon z] ou allée [x0, z0, x1, z1]. */
   slab?: { c?: [number, number, number, number]; r?: [number, number, number, number] }[];
+  /** Lieux habités : postes de travail, promenades, bêtes. */
+  towns?: Town[];
   /** Rien autour : le vide et le ciel. */
   void?: boolean;
   w: number; h: number; tiles: Uint8Array; roomAt: Int16Array; rooms: Room[];

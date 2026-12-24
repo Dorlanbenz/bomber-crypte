@@ -15,6 +15,8 @@ import { Director, type Beat, type Play } from './director.ts';
 import { CONTRACT, PAGES, chat, idleOf, mapOf, places, questOf } from './folk.ts';
 import { BAG, RANKS, REP, WORKS, ZONE_BAG, bare, rankOf, saveStory, tieIn, type Story } from './save.ts';
 import { SPARK_KEY, STEPS, adieu, retour, type Step } from './script.ts';
+import { Life } from './life.ts';
+import { Pays } from './pays.ts';
 import { Spark } from './spark.ts';
 import { PLACE, SPOTS, ZONES, type Zone, type ZoneId } from './zones.ts';
 
@@ -23,7 +25,7 @@ export const SPARKS = [
   ['B', 'Rallumer', 'Un ennemi vaincu en feu se relève et se bat pour toi.'], ['A', 'La mèche lente', 'Ce qui brûle bouge au ralenti.'], ['S', 'Mille mèches', 'Tout ce que tu vois prend feu.'],
 ];
 /** Lieux d'une seule pièce : rien n'y est semé, tout y est joué. */
-const STAGE: ZoneId[] = ['lumignon', 'salle', 'bureau', 'arene', 'siege', 'bougie', 'premier', ...BONUS];
+const STAGE: ZoneId[] = ['lumignon', 'pays', 'salle', 'bureau', 'arene', 'siege', 'bougie', 'premier', ...BONUS];
 export const isStage = (z: ZoneId): boolean => STAGE.includes(z);
 const DUELS = ['duo1', 'duo2', 'duo3', 'aurelien'];
 /** Composition des vagues du siège et des défenses. */
@@ -32,19 +34,22 @@ interface Berry { x: number; z: number; m: THREE.Mesh; t: number; }
 
 export class Tale {
   g: Game; story: Story; dir: Director; spark: Spark; zone: Zone; step: Step; main: boolean; allies: Ally[] = []; last: Foe | null = null; kills = 0; done = false;
-  private moved = false; private to: ZoneId | null = null; private later: (() => void)[] = []; private sky = 0; private duels: string[] = []; private wave = -1; private waves = 0; private horde = new Set<Foe>(); private berries: Berry[] = []; private mat: THREE.MeshBasicMaterial | null = null; private sparkle = 0; leaving = false; private duelId = ''; private bonus: Bonus | null = null;
+  private moved = false; private to: ZoneId | null = null; private later: (() => void)[] = []; private sky = 0; private duels: string[] = []; private wave = -1; private waves = 0; private horde = new Set<Foe>(); private berries: Berry[] = []; private mat: THREE.MeshBasicMaterial | null = null; private sparkle = 0; leaving = false; life: Life | null = null; private duelId = ''; private bonus: Bonus | null = null;
   constructor(g: Game) {
     this.g = g; this.story = g.run.story!; this.zone = ZONES[this.story.zone]; this.step = STEPS[this.story.step]; this.main = this.step.zone === this.story.zone && !this.story.flags.duel; this.dir = new Director(g); this.spark = new Spark(g);
     this.sky = this.story.flags.fin ? 1 : 0; const sky = g.world.sky; if (sky) sky.u.rev.value = this.sky;
   }
+  /** Le pays ouvert, quand on y est. */
+  pays: Pays | null = null;
   get village(): boolean { return this.zone.id === 'lumignon'; }
   get safe(): boolean { return !!this.zone.safe; }
 
   // --- Installation d'un lieu ------------------------------------------------------
   build(): void {
     const g = this.g, s = this.story, z = this.zone.id;
-    if (this.village) { g.key = true; g.run.hp = g.sheet.maxHp; g.run.mp = g.sheet.maxMp; for (const id of Object.keys(CAST)) this.settle(id); this.trophies(); return; }
+    if (this.village) { g.key = true; g.run.hp = g.sheet.maxHp; g.run.mp = g.sheet.maxMp; for (const id of Object.keys(CAST)) this.settle(id); this.trophies(); if (g.d.towns) this.life = new Life(g, s.ch); return; }
     if (z === 'salle' || z === 'bureau') return;
+    if (z === 'pays') { g.key = true; this.pays = new Pays(this); this.life = new Life(g, s.ch); this.life.onSell = (p, name) => this.pays!.sell(p, name); }
     if (s.flags.mate && !s.flags.duel && z !== 'bougie' && z !== 'arene') this.join(['', 'garance', 'fulbert', 'yse', 'nox', 'osric', 'aurelien'][s.flags.mate], 1.6);
     if (z === 'siege') { for (const [id, at] of [['garance', -2], ['osric', 2.4], ['aurelien', 3.6], ['fulbert', -3.6]] as const) if (!this.allies.some(a => a.tag === id) && (id !== 'aurelien' || s.flags.aurelien)) this.join(id, at); }
     if (!isStage(z)) this.sow();
@@ -93,17 +98,17 @@ export class Tale {
   private travel(): void { this.moved = false; if (this.to) { const z = this.to; this.to = null; this.go(z, true); return; } this.step = STEPS[this.story.step]; this.main = this.step.zone === this.story.zone; this.goal(); for (const id of Object.keys(CAST)) if (!this.dir.folk.has(id)) this.settle(id); this.g.ui.banner(this.step.goal, true); }
   /** Contrat rempli : payé dès qu'on quitte le lieu, par le portail, la pause ou après une chute. */
   private payContract(): void { const s = this.story, c = s.contract; if (!c || c.zone !== this.zone.id || c.k < c.n || this.main) return; delete s.contract; s.contracts = undefined; s.done++; this.earn(c.gold, c.rep, c.title); }
-  go(z: ZoneId, now = false): void { const s = this.story, R = this.g.run; if (this.leaving) return; this.leaving = true; if (z !== 'arene') delete s.flags.duel; this.payContract(); if (z === 'lumignon' && !this.village && s.meal) { delete s.meal; tieIn(R); } s.zone = z; R.level = ZONES[z].level; s.trips++; delete R.omen; saveStory(R); this.g.voyage(now ? 0.1 : 0.9); }
+  go(z: ZoneId, now = false): void { const s = this.story, R = this.g.run; if (this.leaving) return; this.leaving = true; if (z !== 'arene') delete s.flags.duel; this.payContract(); if (z === 'lumignon') { delete s.flags.pays; delete s.flags.px; delete s.flags.pz; } if (z === 'lumignon' && !this.village && s.meal) { delete s.meal; tieIn(R); } s.zone = z; R.level = ZONES[z].level; s.trips++; delete R.omen; saveStory(R); this.g.voyage(now ? 0.1 : 0.9); }
   goal(): void {
     const g = this.g, s = this.story, c = s.contract, st = this.step; let t = '';
     if (this.village) t = st.zone === 'lumignon' ? st.goal : `Pars pour ${ZONES[st.zone].name}, par le portail au sud`;
-    else if (this.bonus) t = this.bonus.text; else if (z0(this) === 'premier') t = this.done ? 'Il s’est assis à côté de toi' : 'Affronte le premier Zéro'; else if (this.leaving || this.done && !this.main) t = 'Reprends le portail';
+    else if (this.pays) t = this.pays.goal(); else if (this.bonus) t = this.bonus.text; else if (z0(this) === 'premier') t = this.done ? 'Il s’est assis à côté de toi' : 'Affronte le premier Zéro'; else if (this.leaving || this.done && !this.main) t = 'Reprends le portail';
     else if (this.wave >= 0) t = `Vague ${Math.min(this.wave + 1, this.waves)} sur ${this.waves}`;
     else if (this.main) t = st.hunt ? `${st.goal} (${Math.min(this.kills, st.hunt)}/${st.hunt})` : st.goal;
     else if (c && c.zone === this.zone.id) t = `${c.title} (${Math.min(c.k, c.n)}/${c.n})`; else if (this.zone.id === 'arene') t = 'Gagne le duel'; else t = 'Zone libre : le portail est ouvert';
     g.ui.objective(t);
   }
-  get free(): boolean { const c = this.story.contract; return !this.main && !this.village && !isBonus(this.zone.id) && this.zone.id !== 'premier' && this.zone.id !== 'arene' && this.zone.id !== 'siege' && !(c?.zone === this.zone.id && c.kind === 'gardien'); }
+  get free(): boolean { const c = this.story.contract; return !this.main && !this.village && !this.pays && !isBonus(this.zone.id) && this.zone.id !== 'premier' && this.zone.id !== 'arene' && this.zone.id !== 'siege' && !(c?.zone === this.zone.id && c.kind === 'gardien'); }
 
   // --- Ce que les scènes demandent ---------------------------------------------------
   set(k: string, v: number): void { const f = this.story.flags; if (k === 'spark') { f.spark = 1; return; } f[k] = v; }
@@ -128,7 +133,7 @@ export class Tale {
   /** Fin d'une mission : la scène, puis la suite. */
   private finale(): void { if (this.done && this.moved) return; this.done = true; const st = this.step; this.dir.play(st.end!(this.dir, this), () => { this.next(); this.after(st.id); }); }
   home(): void {
-    const g = this.g; if (this.leaving) return; g.sound('portal'); g.fx.pillar(g.hero.x, g.hero.z, 1.3, 6, 0x90a8ff, 1.2); this.go(this.detour());
+    const g = this.g; if (this.leaving) return; g.sound('portal'); g.fx.pillar(g.hero.x, g.hero.z, 1.3, 6, 0x90a8ff, 1.2); this.go(this.pays ? 'lumignon' : this.story.flags.pays ? 'pays' : this.detour());
   }
   /** De temps en temps, le chemin du retour fait un détour : jamais deux fois le même, jamais deux fois de suite. */
   private detour(): ZoneId {
@@ -143,7 +148,7 @@ export class Tale {
   before(f: Foe): boolean { this.last = f; const st = this.step, k = st.id + ':avant'; if (!this.main || !st.before || this.story.seen.includes(k) || (this.zone.id === 'arene' && f.def.id !== 'aurelien')) return false; this.dir.play(st.before(this.dir, this), () => { this.after(k); this.g.bossReady(f); }); return true; }
   killed(f: Foe): void {
     const s = this.story, c = s.contract; if (f.boss) this.last = f; this.spark.killed(f); if (f.summoned && !f.boss) return; this.kills++; if (this.horde.delete(f) && !this.horde.size) this.g.combat.after(1.4, () => this.nextWave());
-    const kind = ZONE_BAG[this.zone.id]; if (kind && Math.random() < 0.22) this.bagged(kind, f.x, f.z);
+    const kind = this.pays?.reg?.bag ?? ZONE_BAG[this.zone.id]; if (kind && Math.random() < 0.22) this.bagged(kind, f.x, f.z); this.pays?.monde.killed(f);
     if (c && !this.main && c.zone === this.zone.id && c.kind === 'chasse' && (!c.foe || c.foe === f.def.id)) { if (!this.g.foes.some(o => o !== f && !o.gone && o.hp > 0)) c.n = Math.min(c.n, c.k + 1); this.step1(c); }
     if (this.main && this.step.hunt) { this.goal(); if (this.kills >= this.step.hunt && !this.done) { this.done = true; this.g.combat.after(1.5, () => this.finale()); } }
   }
@@ -195,11 +200,11 @@ export class Tale {
   update(dt: number, real = dt): void {
     const g = this.g, h = g.hero, scene = this.dir.on; this.dir.update(scene ? real : dt); this.spark.update(dt); for (const a of this.allies) { if (!scene) a.update(dt); else { a.m.base('Idle', { fade: 0.2 }); a.m.update(dt); a.m.root.visible = !this.dir.folk.has(a.tag); } if (!scene) a.m.root.visible = true; }
     const sky = g.world.sky; if (sky && Math.abs(sky.u.rev.value - this.sky) > 0.001) sky.u.rev.value += (this.sky - sky.u.rev.value) * Math.min(1, dt * 0.5);
-    if (scene) return; this.bonus?.update(dt); this.sparkle += dt; if (this.free && !g.key) g.key = true;
+    this.life?.update(scene ? real : dt, scene); if (scene) return; this.pays?.update(dt); this.bonus?.update(dt); this.sparkle += dt; if (this.free && !g.key) g.key = true;
     for (let i = this.berries.length - 1; i >= 0; i--) { const b = this.berries[i]; b.m.rotation.y = this.sparkle * 2 + b.t; b.m.position.y = 0.5 + Math.sin(this.sparkle * 2.4 + b.t) * 0.1; if (Math.hypot(b.x - h.x, b.z - h.z) > 1.15) continue; b.m.removeFromParent(); this.berries.splice(i, 1); const k = ZONE_BAG[this.zone.id]!; this.bagged(k, b.x, b.z); g.fx.burst(b.x, 0.6, b.z, { n: TOUCH ? 8 : 16, color: new THREE.Color(BAG[k].col).getHex(), speed: 2.4, up: 2.5, life: 0.6, size: 0.12 }); const c = this.story.contract; if (c && !this.main && c.zone === this.zone.id && c.kind === 'cueillette') this.step1(c); }
   }
   idle(id: string): string { return idleOf(id, this.story); }
-  dispose(): void { this.spark.dispose(); this.bonus?.dispose(); for (const a of this.allies) a.dispose(); this.allies = []; for (const b of this.berries) b.m.removeFromParent(); this.berries[0]?.m.geometry.dispose(); this.mat?.dispose(); this.dir.dispose(); }
+  dispose(): void { this.life?.dispose(); this.life = null; this.pays?.dispose(); this.pays = null; this.spark.dispose(); this.bonus?.dispose(); for (const a of this.allies) a.dispose(); this.allies = []; for (const b of this.berries) b.m.removeFromParent(); this.berries[0]?.m.geometry.dispose(); this.mat?.dispose(); this.dir.dispose(); }
 }
 const z0 = (t: Tale): ZoneId => t.zone.id;
 const s0 = (s: Story, k: string): boolean => !s.seen.includes(k);

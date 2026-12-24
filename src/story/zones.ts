@@ -5,8 +5,10 @@ import { generate, T, type Dungeon, type Placed, type Room } from '../core/dunge
 import { Rng } from '../core/rng.ts';
 import { LEVELS, type LevelDef } from '../data/levels.ts';
 import type { OutDef, Paint } from '../render/outdoor.ts';
+import { LAMP, curb, dressPosts, fence, stall, shop, type Post, type Town } from './sites.ts';
 
-export type ZoneId = 'lumignon' | 'pre' | 'caves' | 'bois' | 'catacombes' | 'arene' | 'forges' | 'siege' | 'biblio' | 'landes' | 'trone' | 'bougie' | 'bureau' | 'salle' | 'ventre' | 'follets' | 'pluie' | 'premier';
+import { land, REGIONS } from './land.ts';
+export type ZoneId = 'lumignon' | 'pays' | 'pre' | 'caves' | 'bois' | 'catacombes' | 'arene' | 'forges' | 'siege' | 'biblio' | 'landes' | 'trone' | 'bougie' | 'bureau' | 'salle' | 'ventre' | 'follets' | 'pluie' | 'premier';
 export interface Zone { id: ZoneId; name: string; sub: string; level: number; def: LevelDef; make: (seed: number, ch: number) => Dungeon; tune: [TrackId, TrackId, TrackId]; lvl: number; safe?: boolean; }
 
 const DAY: OutDef['sky'] = { top: 0x3f7fd0, mid: 0x9cc8ee, low: 0xffe6b8, sun: 0xffe0a0, dir: [3.75, 0.42] }, DUSK: OutDef['sky'] = { top: 0x2c2a62, mid: 0xb8608a, low: 0xffb060, sun: 0xffa050, stars: 0.25, dir: [3.75, 0.14] }, NIGHT: OutDef['sky'] = { top: 0x070b1e, mid: 0x142448, low: 0x2c4470, sun: 0x9ab8e8, stars: 1, dir: [3.75, 0.5] }, ASH: OutDef['sky'] = { top: 0x1c1418, mid: 0x5a3230, low: 0xd06a38, sun: 0xff6a30, dir: [3.75, 0.2] };
@@ -33,6 +35,8 @@ const LANDES: LevelDef = field(LEVELS[4], { ...nightLight, name: 'Les Landes de 
 const bourg = (ch: number): LevelDef => { const night = ch === 4, dusk = ch === 3 || ch === 5; return field(LEVELS[0], { ...(night ? nightLight : dayLight), ...(dusk ? { sun: [0xffb070, 1.55], sky: [0xb890c8, 0x6a5038, 0.68], fog: 0xb07a7a, rim: 0xffc890, grade: { exposure: 1.08, tint: 0xfff0dc, shadow: 0xc4b8e4, sat: 1.12, vignette: 0.85, bloom: 0.13 } } as Partial<LevelDef> : {}),
   name: 'Lumignon', tag: 'Village', intro: 'Quarante habitants, un grand cierge, et une guilde que personne ne prend au sérieux.', params: LEVELS[0].params, foes: [], boss: '', deco: [], floor: 'stone_tiles_02', floorTint: 0xd8c8b0, floorScale: 4,
   out: { low: 0x4f8048, high: 0x8cae5c, path: 0xb8935c, trees: 'rond', leaf: [0x2c6636, 0x8aba5a], bark: 0x6e4e34, dense: 0.95, grass: 3.4, flowers: [0xffffff, 0xffd84a, 0xf07a9a], lamps: night ? 0.05 : 0, sky: night ? NIGHT : dusk ? DUSK : DAY, far: night ? 0x16264a : dusk ? 0xa87088 : 0xa9c8d8 } }); };
+/** Le pays autour de Lumignon : même ciel que le village, et tous ceux qui y rôdent. */
+const contree = (ch: number): LevelDef => { const b = bourg(ch); return { ...b, name: 'Le Pays des Cierges', tag: 'Dehors', intro: 'Cinq bourgs, neuf portes, et des kilomètres de mauvaises rencontres.', heroK: 4, foes: [...new Set(REGIONS.flatMap(r => r.foes))].map(f => [f, 1]), out: { ...b.out!, dense: 0.9, grass: 2.2 } }; };
 const ARENE: LevelDef = field(LEVELS[1], { ...bourg(3), name: 'L’Arène du Flambeau', tag: 'Tournoi', intro: 'Trois duels. Dix villages dans les gradins. Un seul nom sur la coupe.', power: 1.5, floor: 'large_floor_tiles_02', floorTint: 0xf4e8d0, heroK: 5, sun: [0xffc890, 2.1], sky: [0xb8a8d8, 0x7a6450, 0.95] });
 
 /** Rend une carte de donjon organique : couloirs élargis, coins de salles mangés par la forêt. */
@@ -44,10 +48,6 @@ export function wild(seed: number, p: LevelDef['params']): Dungeon {
   d.torches = []; return d;
 }
 
-const LAMP = (P: Paint, L: Paint, x: number, z: number): void => { P.at(x, 0, z); P.box(-0.16, 0, -0.16, 0.16, 0.25, 0.16, 0x6a645a); P.box(-0.06, 0.25, -0.06, 0.06, 2.5, 0.06, 0x3a2a1c); P.box(-0.05, 2.4, -0.05, 0.55, 2.5, 0.05, 0x3a2a1c); P.box(0.3, 1.9, -0.17, 0.64, 1.95, 0.17, 0x2a2018); P.box(0.28, 2.28, -0.19, 0.66, 2.36, 0.19, 0x2a2018); L.at(x, 0, z); L.box(0.34, 1.95, -0.13, 0.6, 2.28, 0.13, 0xffb45a, 1, 1); };
-const curb = (P: Paint, x: number, z: number, rx: number, rz: number): void => { const n = Math.round((rx + rz) * 3.4); for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832; P.at(x + Math.sin(a) * rx, 0, z + Math.cos(a) * rz, a); P.box(-0.42, -0.1, -0.16, 0.42, 0.045 + (i % 3) * 0.012, 0.16, [0xa89c88, 0xb4a894, 0x9c9080][i % 3], 0.75, 1); } };
-const fence = (P: Paint, x0: number, z0: number, x1: number, z1: number): void => { const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.3)), a = Math.atan2(x1 - x0, z1 - z0), l = Math.hypot(x1 - x0, z1 - z0) / n; for (let i = 0; i < n; i++) { P.at(x0 + ((x1 - x0) * i) / n, 0, z0 + ((z1 - z0) * i) / n, a); P.box(-0.07, 0, -0.07, 0.07, 0.95, 0.07, 0x6a4c30); for (const y of [0.35, 0.7]) P.box(-0.035, y, 0, 0.035, y + 0.11, l, 0x7d5a38); } };
-const stall = (P: Paint, x: number, z: number, ry: number, a: number, b: number): void => { P.at(x, 0, z, ry); for (const u of [-1.2, 1.2]) for (const v of [-0.6, 0.6]) P.box(u - 0.06, 0, v - 0.06, u + 0.06, v > 0 ? 2 : 2.5, v + 0.06, 0x5a3e26); P.box(-1.3, 0.75, -0.55, 1.3, 0.85, 0.65, 0x8a6238); P.box(-1.25, 0, 0.45, 1.25, 0.75, 0.55, 0x6e4c2c); for (let i = 0; i < 6; i++) { const u = -1.4 + i * 0.467; P.quad([[u, 1.95, 0.95], [u + 0.467, 1.95, 0.95], [u + 0.467, 2.6, -0.75], [u, 2.6, -0.75]], i % 2 ? a : b); P.quad([[u, 1.72, 0.96], [u + 0.467, 1.72, 0.96], [u + 0.467, 1.95, 0.95], [u, 1.95, 0.95]], i % 2 ? a : b, [0.8, 0.8, 0.95, 0.95]); } for (let i = 0; i < 7; i++) P.box(-1.1 + i * 0.32, 0.85, -0.1 + (i % 2) * 0.25, -0.9 + i * 0.32, 1.02 + (i % 3) * 0.06, 0.1 + (i % 2) * 0.25, [0xd85a3a, 0xe8b84a, 0x7ab04a, 0xc87a9a][i % 4]); };
 
 /** Le grand cierge de la place. `k` : hauteur de cire restante, elle fond au fil de l'histoire. */
 function bigCandle(P: Paint, L: Paint, x: number, z: number, k: number): void {
@@ -59,6 +59,14 @@ export const PLACE = { x: 34, z: 34 };
 /** Où se tiennent les habitants, en cases. */
 export const SPOTS: Record<string, [number, number, number]> = { braise: [17, 11, 0], perle: [20, 11, 0], fulbert: [9, 15, 0.8], garance: [25, 19, -0.8], yse: [11, 21, 2], osric: [21, 22, 0.8], forge: [26, 13, 0], ruche: [12, 12, 0.6], gamin: [15, 21, 0], aurelien: [22, 15, -1.2], nox: [7, 20, 1.2], premier: [13, 14, 0.4], carte: [17, 27, 0] };
 
+/** Les postes de Lumignon, en mètres : qui travaille où, et tourné vers quoi. */
+export function lumignonTown(ch: number): Town {
+  const posts: Post[] = [...shop(21, 30, 1.1, '-'), ...shop(47.5, 31, -0.5, '-'), ...(ch >= 2 ? shop(22.5, 45, 2.2, '-') : []),
+    { x: 30.6, z: 23.2, rot: 0.4, k: 'balai' }, { x: 48.4, z: 27.6, rot: 0.5, k: 'forge', own: true }, { x: 53.5, z: 39.5, rot: -1.9, k: 'bois' }, { x: 19, z: 40.6, rot: -1.1, k: 'beche', own: true }, { x: 49.5, z: 41.6, rot: -2.6, k: 'beche' }, { x: 44, z: 39.6, rot: Math.PI, k: 'puits' }, { x: 45.6, z: 38, rot: -1.57, k: 'puits' },
+    { x: 27.6, z: 38.4, rot: 2.18, k: 'banc' }, { x: 26.6, z: 31, rot: 1.2, k: 'banc' }, { x: 39.6, z: 41.2, rot: -2.5, k: 'banc' }, { x: 41.8, z: 28.8, rot: -0.98, k: 'banc' }, { x: 25.2, z: 23.4, rot: 0.3, k: 'table' }, { x: 25.9, z: 25.4, rot: 2.9, k: 'client' }, { x: 31.2, z: 55.4, rot: 0.25, k: 'garde', own: true }, { x: 36.8, z: 55.4, rot: -0.25, k: 'garde', own: true },
+    { x: 17.4, z: 37.4, rot: -1.7, k: 'cueille' }, { x: 45.4, z: 24.8, rot: 2.6, k: 'regarde' }, { x: 34, z: 28.8, rot: 0, k: 'regarde' }];
+  return { id: 'lumignon', name: 'Lumignon', x: 34, z: 34, r: 24, n: 22, posts, spots: [[34, 27], [27, 28], [41, 31.5], [28, 41], [40, 38], [34, 45], [46, 34], [22, 34], [34, 51], [25, 41], [48, 36], [45, 28], [24.5, 28.5], [36, 23.5]], beasts: [['poule', 20, 38, 3], ['poule', 20, 38, 3], ['poule', 21, 37, 3], ['chien', 36, 42, 9], ['chat', 28, 26, 6], ['mouton', 50, 44, 3], ['mouton', 48, 45, 3], ['canard', 46, 40, 3]] };
+}
 export function lumignon(ch: number): Dungeon {
   const w = 34, h = 32, tiles = new Uint8Array(w * h), roomAt = new Int16Array(w * h).fill(0), at = (x: number, y: number) => y * w + x, pave = new Set<number>(), bare = new Set<number>(), room: Room = { id: 0, x: 1, y: 1, w: w - 2, h: h - 2, kind: 'spawn', doors: [], depth: 0 };
   const fl = (x: number, y: number, p = false) => { tiles[at(x, y)] = T.FLOOR; if (p) pave.add(at(x, y)); };
@@ -71,10 +79,10 @@ export function lumignon(ch: number): Dungeon {
   for (let y = 16; y < 18; y++) for (let x = 16; x < 18; x++) { tiles[at(x, y)] = T.WALL; pave.delete(at(x, y)); bare.add(at(x, y)); }
   const things: Placed[] = []; const lamps: NonNullable<Dungeon['lamps']> = [[34, 6.6, 34, 0xffb050, ch >= 4 ? 70 : 34, 24, 2.2]]; const L0: [number, number][] = [[24, 26], [43, 25], [25, 42], [44, 42], [31, 53]]; for (const [x, z] of L0) lamps.push([x + 0.5, 2.1, z, 0xffa850, ch >= 3 ? 22 : 7, 10, 0]);
   for (let k = 0; k < tiles.length; k++) if (tiles[k] === T.WALL) roomAt[k] = -1;
-  return { w, h, tiles, roomAt, rooms: [room], spawn: { x: 17, y: 25 }, exit: { x: 17, y: 28 }, guardian: { x: 17, y: 28 }, things, torches: [], houses, pave, bare, lamps, slab: [{ c: [34, 34, 10.8, 10.8] }, { r: [32, 43, 36, 58] }, { r: [31, 20, 39, 25] }, { r: [43, 32.4, 56, 35.4] }, { r: [14, 32.6, 25, 35.6] }], paint: (P, L) => {
+  const town = lumignonTown(ch); return { w, h, tiles, roomAt, rooms: [room], towns: [town], spawn: { x: 17, y: 25 }, exit: { x: 17, y: 28 }, guardian: { x: 17, y: 28 }, things, torches: [], houses, pave, bare, lamps, slab: [{ c: [34, 34, 10.8, 10.8] }, { r: [32, 43, 36, 58] }, { r: [31, 20, 39, 25] }, { r: [43, 32.4, 56, 35.4] }, { r: [14, 32.6, 25, 35.6] }], paint: (P, L) => {
     curb(P, 34, 34, 10.8, 10.8); bigCandle(P, L, 34, 34, [1, 0.94, 0.86, 0.72, 0.4, 0.3][Math.min(5, ch)]); for (const [x, z] of L0) LAMP(P, L, x, z);
     stall(P, 21, 30, 1.1, 0xd8483a, 0xf4e8d0); stall(P, 47.5, 31, -0.5, 0x3a7ab8, 0xf4e8d0); if (ch >= 2) stall(P, 22.5, 45, 2.2, 0xe0a030, 0xf4e8d0);
-    fence(P, 44, 48, 50, 43.5); fence(P, 14, 36, 18, 41); fence(P, 38, 53, 38, 57.5); fence(P, 30, 53.5, 30, 57.5);
+    dressPosts(P, L, town.posts); fence(P, 44, 48, 50, 43.5); fence(P, 14, 36, 18, 41); fence(P, 38, 53, 38, 57.5); fence(P, 30, 53.5, 30, 57.5);
     // Puits
     P.at(44, 0, 38); P.tube(0, 0, 0, 0.85, 0.95, 0.9, 0x9a9284, 12, 0.6, 1); P.tube(0, 0, 0.86, 0.6, 0.72, 0.7, 0x5a564e, 12, 0.5, 0.3); P.tube(0, 0, 0.45, 0.46, 0.8, 0.01, 0x2a4a60, 12); for (const s of [-1, 1]) P.box(s * 0.85 - 0.07, 0.6, -0.07, s * 0.85 + 0.07, 2.3, 0.07, 0x5a3e26); P.quad([[-1.2, 2.1, 0.8], [1.2, 2.1, 0.8], [1.2, 2.8, 0], [-1.2, 2.8, 0]], 0xa8432e); P.quad([[1.2, 2.1, -0.8], [-1.2, 2.1, -0.8], [-1.2, 2.8, 0], [1.2, 2.8, 0]], 0xa8432e);
     // Guirlandes de fanions tendues entre les réverbères
@@ -127,6 +135,7 @@ const SALLE: LevelDef = { ...LEVELS[0], name: 'La salle machine', tag: '', deco:
 
 const gen = (d: LevelDef) => (seed: number) => generate(seed, d.params), sauvage = (d: LevelDef) => (seed: number) => wild(seed, d.params);
 export const ZONES: Record<ZoneId, Zone> = {
+  pays: { id: 'pays', name: 'Le Pays des Cierges', sub: 'La route est ouverte', level: 0, def: contree(1), make: () => land(), tune: ['village', 'combat', 'boss'], lvl: 1 },
   lumignon: { id: 'lumignon', name: 'Lumignon', sub: 'Le village', level: 0, def: bourg(1), make: (_s, ch) => lumignon(ch), tune: ['village', 'combat', 'boss'], lvl: 0, safe: true },
   pre: { id: 'pre', name: 'Le Pré aux Gelées', sub: 'Dehors, plein soleil', level: 0, def: PRE, make: sauvage(PRE), tune: ['dehors', 'combat', 'boss'], lvl: 1 },
   caves: { id: 'caves', name: 'Les Caves', sub: 'Sous le village', level: 0, def: LEVELS[0], make: gen(LEVELS[0]), tune: ['donjon', 'combat', 'boss'], lvl: 3 },
@@ -152,4 +161,4 @@ export const ZONES: Record<ZoneId, Zone> = {
   premier: { id: 'premier', name: 'Avant la première mèche', sub: 'Là où les noms s’éteignent', level: 4, def: { ...LANDES, name: 'Avant la première mèche', floorTint: 0xd8e0f4, fog: 0x20283c, heroK: 5, sun: [0xd0dcff, 1.4], sky: [0x8090c0, 0x303850, 0.9], out: { ...LANDES.out!, low: 0x6a7698, high: 0xc4d0ec, sky: NIGHT } }, make: () => { const d = ile(8.2, 0xd8def0, 0x606a88, 0xc0d4ff, P => { for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; P.at(32 + Math.sin(a) * 16.3, 0, 32 + Math.cos(a) * 16.3); P.tube(0, 0, 0, 1.1, 0.34, 0.3, 0xe8ecf6, 10, 0.75, 1.05); P.tube(0, 0, 1.1, 1.3, 0.04, 0.03, 0x20242c, 5); } }); d.spawn = { x: 16, y: 21 }; return d; }, tune: ['triste', 'rival', 'rival'], lvl: 19 },
 };
 /** Le décor du village suit le chapitre. */
-export const defOf = (id: ZoneId, ch: number): LevelDef => (id === 'lumignon' ? bourg(ch) : ZONES[id].def);
+export const defOf = (id: ZoneId, ch: number): LevelDef => (id === 'lumignon' ? bourg(ch) : id === 'pays' ? contree(ch) : ZONES[id].def);

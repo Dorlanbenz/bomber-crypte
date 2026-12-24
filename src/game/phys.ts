@@ -45,12 +45,28 @@ export class Grid {
     }
     return o ?? this.free(x, z, 0.9);
   }
-  field(x: number, z: number): Int32Array {
+  field(x: number, z: number, max = 1e9): Int32Array {
     const { w, h, tiles } = this.d, out = new Int32Array(w * h).fill(-1), s = cellOf(z) * w + cellOf(x); if (s < 0 || s >= out.length) return out;
     // Parcours par coût croissant : une case occupée par un meuble coûte 5 pas, on la contourne donc quand c'est possible.
     const q: number[][] = [[s]]; const cost = new Int32Array(w * h).fill(1e9); cost[s] = 0;
-    for (let k = 0; k < q.length; k++) for (const i of q[k] ?? []) { if (out[i] >= 0) continue; out[i] = k; for (const o of [1, -1, w, -w]) { const j = i + o; if (tiles[j] !== T.FLOOR || out[j] >= 0) continue; const x2 = mid(j % w), z2 = mid(Math.floor(j / w)); const c = k + (this.near[j].some(c => c.r > 0.35 && Math.abs(c.x - x2) < 0.8 && Math.abs(c.z - z2) < 0.8) ? 5 : 1); if (c < cost[j]) { cost[j] = c; (q[c] ??= []).push(j); } } }
+    for (let k = 0; k < q.length && k < max; k++) for (const i of q[k] ?? []) { if (out[i] >= 0) continue; out[i] = k; for (const o of [1, -1, w, -w]) { const j = i + o; if (tiles[j] !== T.FLOOR || out[j] >= 0) continue; const x2 = mid(j % w), z2 = mid(Math.floor(j / w)); const c = k + (this.near[j].some(c => c.r > 0.35 && Math.abs(c.x - x2) < 0.8 && Math.abs(c.z - z2) < 0.8) ? 5 : 1); if (c < cost[j]) { cost[j] = c; (q[c] ??= []).push(j); } } }
     return out;
+  }
+  /** Couloir libre pour un marcheur : deux lignes parallèles, sans mur ni meuble. */
+  private lane(x0: number, z0: number, x1: number, z1: number, r: number, furn: Disc[]): boolean {
+    const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, u = (-dz / l) * r, v = (dx / l) * r; if (!this.clear(x0 + u, z0 + v, x1 + u, z1 + v, true) || !this.clear(x0 - u, z0 - v, x1 - u, z1 - v, true)) return false;
+    for (const c of furn) { const k = Math.max(0, Math.min(1, ((c.x - x0) * dx + (c.z - z0) * dz) / (l * l))), m = c.r + 0.33; if (Math.hypot(x0 + dx * k - c.x, z0 + dz * k - c.z) < m && Math.hypot(x0 - c.x, z0 - c.z) > m && Math.hypot(x1 - c.x, z1 - c.z) > m) return false; } return true;
+  }
+  /** Trajet d'un marcheur, coins arrondis. Nul si l'endroit est hors d'atteinte. */
+  route(x0: number, z0: number, x1: number, z1: number): { x: number; z: number }[] | null {
+    const { w, h, tiles } = this.d, a = cellOf(x0), b = cellOf(z0), c = cellOf(x1), d = cellOf(z1); if (this.solidCell(c, d)) return null; const X0 = Math.max(0, Math.min(a, c) - 9), X1 = Math.min(w - 1, Math.max(a, c) + 9), Y0 = Math.max(0, Math.min(b, d) - 9), Y1 = Math.min(h - 1, Math.max(b, d) + 9), W = X1 - X0 + 1, n = W * (Y1 - Y0 + 1);
+    const cost = new Int32Array(n).fill(1e9), from = new Int32Array(n).fill(-1), done = new Uint8Array(n), id = (x: number, y: number) => (y - Y0) * W + x - X0, S = id(a, b), E = id(c, d), q: number[][] = [[S]], furn = new Set<Disc>(); cost[S] = 0; if (S < 0 || S >= n) return null;
+    for (let k = 0; k < q.length && !done[E]; k++) for (const i of q[k] ?? []) {
+      if (done[i] || cost[i] !== k) continue; done[i] = 1; const x = (i % W) + X0, y = Math.floor(i / W) + Y0; for (const f of this.near[y * w + x]) furn.add(f);
+      for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { if (!u && !v) continue; const X = x + u, Y = y + v; if (X < X0 || X > X1 || Y < Y0 || Y > Y1 || this.solidCell(X, Y) || tiles[Y * w + X] !== T.FLOOR) continue; if (u && v && (this.solidCell(X, y) || this.solidCell(x, Y))) continue; const j = id(X, Y); if (done[j]) continue; const e = k + (u && v ? 7 : 5) + (this.near[Y * w + X].some(o => Math.hypot(o.x - mid(X), o.z - mid(Y)) < o.r + 0.3) ? 16 : 0); if (e < cost[j]) { cost[j] = e; from[j] = i; (q[e] ??= []).push(j); } }
+    }
+    if (!done[E]) return null; const p: { x: number; z: number }[] = [{ x: x1, z: z1 }]; for (let i = from[E]; i >= 0 && i !== S; i = from[i]) p.push({ x: mid((i % W) + X0), z: mid(Math.floor(i / W) + Y0) }); p.reverse(); const F = [...furn], o: { x: number; z: number }[] = []; let at = { x: x0, z: z0 };
+    for (let i = 0; i < p.length;) { let j = Math.min(p.length - 1, i + 14); while (j > i && !this.lane(at.x, at.z, p[j].x, p[j].z, 0.42, F)) j--; at = p[j]; o.push(at); i = j + 1; } return o;
   }
   /** Point libre le plus proche, pour ne jamais faire apparaître un corps dans un mur. */
   free(x: number, z: number, r = 0.6): { x: number; z: number } {

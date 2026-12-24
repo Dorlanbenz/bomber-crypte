@@ -4,6 +4,7 @@ import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Impacts } from '../render/impact.ts';
 import { portrait, portraitOf } from '../render/portrait.ts';
 import { heroLook } from './hero.ts';
+import { REEL } from '../render/reel.ts';
 import { civil } from '../story/save.ts';
 import { CAST } from '../story/cast.ts';
 import { TOUCH } from '../ui/touch.ts';
@@ -59,7 +60,7 @@ export class Anime {
   fury(name: string, color: number): void { this.shock(); this.rush(1); this.g.ui.cutin(portraitOf(this.me()) ?? '', name, color); }
   phase(f: Foe): void { this.shock(); this.rush(1); this.g.ui.cutin(portraitOf(f.def.look) ?? '', f.name, 0xb0281c, true); }
   /** Portraits utiles à ce niveau, pris pendant l'écran de chargement. */
-  shoot(): void { portrait(this.g.eng, this.me()); }
+  shoot(): void { portrait(this.g.eng, this.me()); if (REEL) portrait(this.g.eng, heroLook(this.g.run.hero)); }
   /** L'apparence du moment : l'étudiant du début d'histoire, ou la classe choisie. */
   private me() { const s = this.g.run.story; return s && civil(s) ? CAST.zero.look : heroLook(this.g.run.hero); }
   portrait(f: Foe): void { if (!portraitOf(f.def.look)) portrait(this.g.eng, f.def.look); }

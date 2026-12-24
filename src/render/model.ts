@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { lib, prep, type CharUniforms } from './assets.ts';
+import { borne, EYE, lib, prep, type CharUniforms } from './assets.ts';
+import { BASE, reel, want } from './reel.ts';
+import { ARMES, pc } from './pc.ts';
 
 export interface PlayOpts { fade?: number; speed?: number; once?: boolean; from?: number; hold?: boolean; }
 type Layer = 'l' | 'u';
@@ -26,6 +28,8 @@ export interface Actor {
 const STRIDE: Record<string, number> = { Running_A: 2.94, Running_B: 1.57, Running_C: 3.16, Walking_A: 0.61, Walking_C: 0.38, Walking_D_Skeletons: 0.41, Walking_Backwards: 0.6 };
 /** Moments du cycle où chaque pied se pose. */
 const PLANT: Record<string, [number, number]> = { Running_A: [0.07, 0.57], Running_B: [0.03, 0.53], Running_C: [0.07, 0.57], Walking_A: [0.47, 0.97], Walking_C: [0.48, 0.98], Walking_D_Skeletons: [0.02, 0.5], Walking_Backwards: [0.45, 0.97] };
+const RSTRIDE: Record<string, number> = { Running_A: 2.9, Running_B: 2.9, Running_C: 2.9, Walking_A: 1.23, Walking_C: 1.23, Walking_D_Skeletons: 1.23, Walking_Backwards: 2.74, 'f:Walking_A': 0.93, 'f:Running_A': 2.07 };
+const RPLANT: Record<string, [number, number]> = { Running_A: [0.03, 0.53], Walking_A: [0.06, 0.56], Walking_C: [0.06, 0.56], Walking_D_Skeletons: [0.06, 0.56], Walking_Backwards: [0.35, 0.8], 'f:Walking_A': [0.05, 0.55], 'f:Running_A': [0, 0.5] };
 const wrapA = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), clampA = (a: number, m: number) => Math.max(-m, Math.min(m, a));
 const Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), E1 = new THREE.Euler();
 /** Ressort amorti : suit une cible avec un léger dépassement, ce qui donne du poids. */
@@ -34,15 +38,15 @@ class Spring { x = 0; v = 0; k: number; d: number; constructor(k: number, d: num
 const WIND: Record<string, number> = { Spellcast_Raise: 0.45, Spellcast_Summon: 0.5, Spellcast_Long: 0.45, Spellcasting: 0.3, Throw: 0.4, Taunt: 0.5, '1H_Melee_Attack_Slice_Diagonal': 0.34, '1H_Melee_Attack_Slice_Horizontal': 0.19, '1H_Melee_Attack_Chop': 0.49, '1H_Melee_Attack_Stab': 0.19, '1H_Melee_Attack_Jump_Chop': 0.49, '2H_Melee_Attack_Slice': 0.29, '2H_Melee_Attack_Spinning': 0.3, '2H_Melee_Attack_Chop': 0.39, '2H_Melee_Attack_Spin': 0.24, Dualwield_Melee_Attack_Slice: 0.44, Dualwield_Melee_Attack_Chop: 0.29 };
 
 import { dyed, type Dye } from './dye.ts';
-export interface LookDef { char: string; scale: number; head: number; hide?: RegExp; right?: string; left?: string; tint?: number; dye?: Dye; rough?: number; metal?: number; leg?: number; }
+export interface LookDef { char: string; scale: number; head: number; hide?: RegExp; right?: string; left?: string; tint?: number; dye?: Dye; rough?: number; metal?: number; leg?: number; /** Modèle réaliste de la version PC, et sa teinte. */ real?: string; hue?: number; /** Teinture des habits du modèle réaliste : tour de teinte, saturation, clarté, hâle. */ teint?: [number, number, number, number?]; /** Correction d'échelle, grosseur de tête et carrure propres au modèle réaliste. */ rs?: number; rh?: number; rw?: number; woman?: boolean; }
 
 /** Personnage animé : jambes et buste ont chacun leur piste, pour attaquer en marchant. */
 export class Model implements Actor {
   root = new THREE.Group();
-  inner: THREE.Object3D;
-  mixer: THREE.AnimationMixer;
+  inner!: THREE.Object3D;
+  mixer!: THREE.AnimationMixer;
   u: CharUniforms = { uFlash: { value: 0 }, uDis: { value: 0 }, uTint: { value: new THREE.Color(0xffffff) }, uTintK: { value: 0 } };
-  hand: Record<'r' | 'l', THREE.Object3D>;
+  hand!: Record<'r' | 'l', THREE.Object3D>;
   private cur: Record<Layer, THREE.AnimationAction | null> = { l: null, u: null };
   private curName: Record<Layer, string> = { l: '', u: '' };
   /** Fin prévue de l'action ponctuelle de chaque couche. */
@@ -57,8 +61,17 @@ export class Model implements Actor {
 
   look: LookDef;
 
-  constructor(look: LookDef) {
-    this.look = look;
+  /** Corps réaliste en place ; ses deux finesses, la proche et la lointaine. */
+  real = false; private lod: THREE.Object3D[] = []; private near = true; private held: Record<'r' | 'l', [string, number, number | undefined] | null> = { r: null, l: null }; private gone = false; private woman = false;
+
+  constructor(look: LookDef) { if (!look.real && BASE[look.char]) look = { ...look, real: BASE[look.char] }; this.look = look; this.build(); if (look.real && !this.real) void want(look.real).then(ok => { if (ok && !this.gone) this.swap(); }); }
+  /** Le modèle réaliste vient d'arriver : il prend la place de l'ancienne forme, dans la même posture. */
+  private swap(): void {
+    const n = this.curName.l || 'Idle', h = this.held; this.mixer.stopAllAction(); this.inner.removeFromParent(); for (const m of this.mats) m.dispose(); this.mats = []; this.cur = { l: null, u: null }; this.curName = { l: '', u: '' }; this.lock = { l: 0, u: 0 }; const l = this.look; this.look = { ...l, right: undefined, left: undefined }; this.build(); this.look = l;
+    for (const s of ['r', 'l'] as const) { const q = h[s]; this.hold(s, q ? q[0] : null, q?.[1], q?.[2]); } this.base(n);
+  }
+  private build(): void {
+    const look = this.look, R = reel(look.real); this.real = !!R; if (R) { this.body(R.scene); return; }
     const src = lib.chars.get(look.char)!;
     this.inner = skClone(src);
     const seen = new Map<THREE.Material, THREE.Material>();
@@ -81,16 +94,25 @@ export class Model implements Actor {
     // Jambes un peu plus longues : on s'éloigne du style « figurine »
     const leg = look.leg ?? 1.16;
     for (const s of ['l', 'r']) { bone('lowerleg' + s).position.multiplyScalar(leg); bone('foot' + s).position.multiplyScalar(leg); }
-    const lift = (leg - 1) * 0.42; this.inner.position.y = lift * look.scale;
-    this.inner.scale.setScalar(look.scale); this.root.add(this.inner);
+    { const l: THREE.SkinnedMesh[] = []; this.inner.traverse(o => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) l.push(o as THREE.SkinnedMesh); }); if (l.length) borne(l); }
+    this.rig();
+  }
+  /** Corps réaliste : ses textures parlent d'elles-mêmes, on ne les repeint pas. */
+  private body(src: THREE.Object3D): void {
+    const look = this.look; this.inner = skClone(src); this.lod = []; let mat: THREE.MeshStandardMaterial | null = null;
+    this.inner.traverse(o => { const m = o as THREE.SkinnedMesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; if (!mat) { mat = (m.material as THREE.MeshStandardMaterial).clone(); if (look.hue !== undefined) mat.color.set(look.hue); const D = look.teint; if (D) { const b = m.geometry.boundingBox ?? (m.geometry.computeBoundingBox(), m.geometry.boundingBox!); this.u.uDye = { value: new THREE.Vector4(D[0], D[1] * (/skeleton/.test(look.real ?? '') ? 0.55 : 0.85), D[2], D[3] ?? 0) }; this.u.uDyeY = { value: /skeleton|knight/.test(look.real ?? '') ? 1e3 : b.min.y + (b.max.y - b.min.y) * 0.845 }; } prep(mat, { char: true, real: true, dye: !!D }, this.u); this.mats.push(mat); } m.material = mat; if (/loin/.test(m.name)) { this.lod[1] = m; m.visible = false; } else this.lod[0] = m; }); borne(this.lod as THREE.SkinnedMesh[]);
+    this.near = true; this.woman = !!look.woman; if (look.rh) this.inner.getObjectByName('head')?.scale.setScalar(look.rh); this.rig(); this.inner.scale.multiplyScalar(1.2); if (look.rs) this.inner.scale.multiplyScalar(look.rs); if (look.rw) { this.inner.scale.x *= look.rw; this.inner.scale.z *= look.rw; }
+  }
+  private rig(): void {
+    const look = this.look, bone = (n: string) => this.inner.getObjectByName(n)!; this.inner.scale.setScalar(look.scale); this.root.add(this.inner);
     this.hand = { r: bone('handslotr'), l: bone('handslotl') };
     if (look.right) this.hold('r', look.right); if (look.left) this.hold('l', look.left);
     this.mixer = new THREE.AnimationMixer(this.inner); this.bones = ['hips', 'spine', 'chest', 'upperarmr', 'upperarml', 'head'].map(bone); this.raw = this.bones.map(b => b.quaternion.clone()); this.inner.rotation.order = 'YXZ';
   }
 
   hold(side: 'r' | 'l', name: string | null, scale = 1, tint?: number): void {
-    const h = this.hand[side]; h.clear(); this.edge[side] = null; if (!name) return;
-    const w = lib.arms.get(name)!.clone(true); w.scale.setScalar(scale);
+    const h = this.hand[side]; h.clear(); this.edge[side] = null; this.held[side] = name ? [name, scale, tint] : null; if (!name) return;
+    const w = ((this.real && pc(ARMES[name] ?? '')) || lib.arms.get(name)!).clone(true); w.scale.setScalar(this.real ? scale * (/shield/.test(name) ? 0.6 : 0.72) : scale);
     if (tint !== undefined) w.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { const c = (m.material as THREE.MeshStandardMaterial).clone(); c.emissive.set(tint); c.emissiveIntensity = 0.55; if (c.map) c.emissiveMap = c.map; prep(c); m.material = c; this.mats.push(c); } });
     if (/sword|axe|dagger|hammer|blade|staff/i.test(name)) { const b = new THREE.Box3().setFromObject(w), z = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()), ax = z.y >= z.x && z.y >= z.z ? 'y' : z.x > z.z ? 'x' : 'z', hi = Math.abs(b.max[ax]) > Math.abs(b.min[ax]) ? b.max[ax] : b.min[ax], tip = c.clone(), base = c.clone(); tip[ax] = hi; base[ax] = hi * 0.36; this.edge[side] = [base, tip]; }
     h.add(w);
@@ -100,8 +122,10 @@ export class Model implements Actor {
   static has(name: string): boolean { return lib.clips.has(name + '|l'); }
   static dur(name: string): number { return lib.clips.get(name + '|l')?.duration ?? 1; }
 
+  private pre(n: string): string { const f = this.woman && lib.clips.has(`r:f:${n}|l`) ? 'f:' : ''; return this.real ? `r:${f}${n}` : n; }
+  private dur(n: string): number { return lib.clips.get(this.pre(n) + '|l')?.duration ?? Model.dur(n); }
   private set(layer: Layer, name: string, o: PlayOpts): void {
-    const clip = lib.clips.get(`${name}|${layer}`); if (!clip) return;
+    const clip = lib.clips.get(`${this.pre(name)}|${layer}`); if (!clip) return;
     const a = this.mixer.clipAction(clip); const prev = this.cur[layer]; const fade = o.fade ?? 0.13;
     if (prev === a && !o.once) { a.timeScale = o.speed ?? 1; return; }
     a.reset(); a.timeScale = o.speed ?? 1; a.setLoop(o.once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = true;
@@ -115,7 +139,7 @@ export class Model implements Actor {
   /** Animation de fond (marche, attente) : ignorée tant qu'une action ponctuelle est en cours. */
   loco(v: number, rel: number, run: string, walk: string, fade = 0.14): void {
     const k = this.look.scale / 0.82, a = Math.abs(rel); if (this.back ? a < 1.65 : a > 2) this.back = !this.back;
-    const n = v > 2.5 * k ? run : v > 1.05 * k ? 'Running_B' : walk, rate = Math.max(0.5, Math.min(n === walk ? 2 : 1.75, v / ((STRIDE[n] ?? 1) * k)));
+    const n = this.real ? (v > 2.1 * k ? run : walk) : v > 2.5 * k ? run : v > 1.05 * k ? 'Running_B' : walk, rate = Math.max(0.5, Math.min(n === walk ? 2 : 1.75, v / (((this.real ? RSTRIDE : STRIDE)[n] ?? 1) * k)));
     this.base(n, { fade, speed: this.back ? -rate : rate }); this.twist = clampA(this.back ? wrapA(rel - Math.PI) : rel, 1.25); this.going = true;
   }
   sway(lx: number, lz: number): void { this.lx = lx; this.lz = lz; }
@@ -125,16 +149,16 @@ export class Model implements Actor {
 
   /** Action ponctuelle ; `upper` laisse les jambes libres. Renvoie sa durée. */
   act(name: string, o: PlayOpts & { upper?: boolean; time?: number } = {}): number {
-    const full = Model.dur(name) - (o.from ?? 0); const speed = o.time ? full / o.time : (o.speed ?? 1); const dur = full / speed;
+    const full = this.dur(name) - (o.from ?? 0); const speed = o.time ? full / o.time : (o.speed ?? 1); const dur = full / speed;
     for (const l of (o.upper ? ['u'] : ['l', 'u']) as Layer[]) { this.set(l, name, { fade: 0.08, ...o, speed, once: true }); this.lock[l] = o.hold ? Infinity : this.t + dur - 0.09; }
     return dur;
   }
   /** Élan : joue le début de l'attaque pendant `t` secondes puis garde la pose. */
-  windup(name: string, t: number): void { const d = Model.dur(name), f = WIND[name] ?? 0.34; this.act(name, { speed: (f * d) / t, hold: true, fade: 0.14 }); }
-  strike(name: string, t: number): void { const d = Model.dur(name), f = WIND[name] ?? 0.34; this.act(name, { from: f * d, speed: Math.max(0.9, ((1 - f) * d) / Math.max(0.35, t)), fade: 0.03 }); }
+  windup(name: string, t: number): void { const d = this.dur(name), f = WIND[name] ?? 0.34; this.act(name, { speed: (f * d) / t, hold: true, fade: 0.14 }); }
+  strike(name: string, t: number): void { const d = this.dur(name), f = WIND[name] ?? 0.34; this.act(name, { from: f * d, speed: Math.max(0.9, ((1 - f) * d) / Math.max(0.35, t)), fade: 0.03 }); }
 
   /** Coup chargé : le haut du corps arme l'attaque, les jambes restent libres ; `keep` fige la pose. */
-  cock(name: string, t: number): void { const d = Model.dur(name), f = WIND[name] ?? 0.34; this.act(name, { speed: (f * d) / t, hold: true, upper: true, fade: 0.12 }); }
+  cock(name: string, t: number): void { const d = this.dur(name), f = WIND[name] ?? 0.34; this.act(name, { speed: (f * d) / t, hold: true, upper: true, fade: 0.12 }); }
   keep(): void { if (this.cur.u && this.lock.u === Infinity) this.cur.u.timeScale = 0; }
 
   /** Interrompt l'action en cours : la prochaine animation de fond reprend la main. */
@@ -151,7 +175,7 @@ export class Model implements Actor {
     const e = Math.min(1, dt * 7); this.ax += (this.lx - this.ax) * e; this.az += (this.lz - this.az) * e; // surtout l'accélération penche le corps, à peine la vitesse
     const lx = this.leanX.step(clampA(this.lz * S * 0.03 + (this.lz - this.az) * S * 0.2, 0.3), dt), lz = this.leanZ.step(-clampA(this.lx * S * 0.03 + (this.lx - this.ax) * S * 0.2, 0.3), dt), hx = clampA(this.hitX.step(0, dt), 0.6), hz = clampA(this.hitZ.step(0, dt), 0.6), q = clampA(this.sq.step(0, dt), 0.22), k = this.look.scale;
     this.inner.rotation.x = lx + hx * 0.25; this.inner.rotation.z = lz + hz * 0.25; this.inner.scale.set(k * (1 - q * 0.5), k * (1 + q), k * (1 - q * 0.5));
-    const [h, s, c, ar, al, hd] = this.bones, a = this.cur.l, run = this.going && a && this.curName.l.startsWith('Running'); this.runK += ((run ? 1 : 0) - this.runK) * Math.min(1, dt * 10);
+    const [h, s, c, ar, al, hd] = this.bones, a = this.cur.l, run = !this.real && this.going && a && this.curName.l.startsWith('Running'); this.runK += ((run ? 1 : 0) - this.runK) * Math.min(1, dt * 10);
     if (a && this.runK > 0.01) { // course : buste redressé, bras qui balancent, petit rebond
       if (run) this.gait = (a.time / a.getClip().duration) * Math.PI * 2; const w = this.runK, g = Math.sin(this.gait + 0.4), up = this.busy ? 0.15 : 1; this.inner.position.y = Math.abs(Math.cos(this.gait - 0.45)) * 0.07 * w * k;
       this.turn(s, -0.16 * w, g * 0.1 * w, 0); this.turn(c, -0.12 * w, g * 0.1 * w, 0); this.turn(hd, -0.1 * w, -g * 0.16 * w, 0); this.turn(ar, -g * 0.75 * w * up, 0, 0); this.turn(al, g * 0.6 * w * up, 0, 0);
@@ -159,12 +183,12 @@ export class Model implements Actor {
     if (Math.abs(hx) + Math.abs(hz) > 0.004) { this.turn(s, hx * 0.5, 0, hz * 0.5); this.turn(c, hx * 0.55, 0, hz * 0.55); }
   }
   private steps(): void {
-    const a = this.cur.l, P = PLANT[this.curName.l]; if (!this.going || !a || !P || !this.onStep) { this.ph = -1; return; }
+    const a = this.cur.l, P = (this.real ? RPLANT : PLANT)[this.curName.l]; if (!this.going || !a || !P || !this.onStep) { this.ph = -1; return; }
     const p = a.time / a.getClip().duration, o = this.ph; this.ph = p; if (o < 0) return; let d = p - o; if (d > 0.5) d -= 1; else if (d < -0.5) d += 1; for (let i = 0; i < 2; i++) { const r = (((P[i] - o) % 1) + 1) % 1; if (d > 0 ? r > 0 && r <= d : d < 0 && 1 - r <= -d) this.onStep(i); }
   }
 
   private wait = 0;
   /** Invisible, il ne s'anime que quatre fois par seconde ; le temps passé est rattrapé. */
-  update(dt: number): void { dt += this.wait; if (!this.root.visible && dt < 0.25) { this.wait = dt; return; } this.wait = 0; this.t += dt; for (let i = 0; i < this.bones.length; i++) this.bones[i].quaternion.copy(this.raw[i]); this.mixer.update(dt); for (let i = 0; i < this.bones.length; i++) this.raw[i].copy(this.bones[i].quaternion); this.overlay(dt); this.steps(); this.u.uFlash.value = Math.max(0, this.u.uFlash.value - dt * 6); }
-  dispose(): void { this.mixer.stopAllAction(); this.mats.forEach(m => m.dispose()); this.root.traverse(o => (o as THREE.SkinnedMesh).skeleton?.dispose()); this.root.removeFromParent(); }
+  update(dt: number): void { dt += this.wait; if (!this.root.visible && dt < 0.25) { this.wait = dt; return; } this.wait = 0; this.t += dt; for (let i = 0; i < this.bones.length; i++) this.bones[i].quaternion.copy(this.raw[i]); this.mixer.update(dt); for (let i = 0; i < this.bones.length; i++) this.raw[i].copy(this.bones[i].quaternion); this.overlay(dt); this.steps(); if (this.lod[1]) { const d = this.root.position.distanceToSquared(EYE), n = d < (this.near ? 210 : 170); if (n !== this.near) { this.near = n; this.lod[0].visible = n; this.lod[1].visible = !n; } } this.u.uFlash.value = Math.max(0, this.u.uFlash.value - dt * 6); }
+  dispose(): void { this.gone = true; this.mixer.stopAllAction(); this.mats.forEach(m => m.dispose()); this.root.traverse(o => (o as THREE.SkinnedMesh).skeleton?.dispose()); this.root.removeFromParent(); }
 }

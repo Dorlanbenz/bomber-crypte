@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TOUCH } from '../ui/touch.ts';
 import type { Look } from '../data/looks.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { U } from './assets.ts';
+import { EYE, U } from './assets.ts';
 
 /** Source de lumière logique : le moteur n'en allume que quelques-unes à la fois. */
 export interface LightSource { pos: THREE.Vector3; color: THREE.Color; power: number; radius: number; flicker: number; seed: number; life?: number; max?: number; }
@@ -63,7 +63,7 @@ export class Engine {
     this.renderer.info.autoReset = false;
     if (!TOUCH) { // Reflets d'ambiance : trop chers par pixel sur téléphone pour ce qu'ils apportent
       const pm = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.05).texture;
+      this.salle = this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.05).texture;
       this.scene.environmentIntensity = 0.12;
       pm.dispose();
     } else this.renderer.shadowMap.autoUpdate = false;
@@ -119,6 +119,12 @@ export class Engine {
     this.auto = this.top = 1; this.resize();
   }
 
+  private salle: THREE.Texture | null = null; private airs = new Map<THREE.Texture, THREE.Texture>();
+  /** Lumière d'ambiance tirée d'un ciel photographié (PC), ou la pièce neutre d'origine. */
+  setAir(t: THREE.Texture | null, tourne = 0): void {
+    if (!this.salle) return; if (!t) { this.scene.environment = this.salle; this.scene.environmentRotation.set(0, 0, 0); return; }
+    let e = this.airs.get(t); if (!e) { const pm = new THREE.PMREMGenerator(this.renderer); e = pm.fromEquirectangular(t).texture; pm.dispose(); this.airs.set(t, e); } this.scene.environment = e; this.scene.environmentRotation.set(0, tourne, 0);
+  }
   setGrade(g: Grade): void {
     const u = this.final.uniforms;
     u.exposure.value = g.exposure; u.sat.value = g.sat; u.vig.value = g.vignette; u.bloom.value = g.bloom;
@@ -220,8 +226,8 @@ export class Engine {
         // Plafond retenu après un ralentissement, retenté toutes les 6 s de jeu fluide : ni yoyo, ni flou définitif
         if (a < this.top) this.auto = Math.min(this.top, a + 0.06); else if (a < 1 && ++this.calm >= 6) { this.calm = 0; this.top = Math.min(1, a + 0.08); }
       }
-    } else if (this.fps < 44 && a > 0.55) this.auto = Math.max(0.55, a - 0.1);
-    else if (this.fps > 58.5 && a < 0.95) this.auto = a + 0.04;
+    } else if (this.fps < 52) { this.calm = 0; if (a > 0.62) { this.top = Math.min(this.top, a - 0.03); this.auto = Math.max(0.62, a - (this.fps < 38 ? 0.16 : 0.08)); } }
+    else if (this.fps > 58) { if (a < this.top) this.auto = Math.min(this.top, a + 0.04); else if (a < 1 && ++this.calm >= 6) { this.calm = 0; this.top = Math.min(1, a + 0.06); } }
     if (this.auto !== a) this.resize();
   }
 
@@ -235,7 +241,7 @@ export class Engine {
       this.camera.position.x += Math.sin(t * 1.7) * a * 0.55; this.camera.position.y += Math.sin(t * 2.3 + 1) * a * 0.45; this.camera.rotation.z += Math.sin(t * 1.9 + 2) * a * 0.02;
     }
     this.shake = Math.max(0, this.shake - realDt * 1.9);
-    this.camera.updateMatrixWorld(); for (const f of this.before) f(this.camera);
+    this.camera.updateMatrixWorld(); EYE.copy(this.camera.position); for (const f of this.before) f(this.camera);
     const ev = Q[this.quality].every; if (TOUCH) r.shadowMap.needsUpdate = this.n++ % (this.auto <= 0.6 ? ev + 1 : ev) === 0;
     this.pin(); r.setRenderTarget(this.rt); r.setClearColor(0x000000, 1); r.clear(); r.render(this.scene, this.camera);
     const pass = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => { this.quad.material = m; r.setRenderTarget(to); r.render(this.qScene, this.qCam); };

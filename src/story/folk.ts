@@ -117,6 +117,8 @@ function shop(d: Director, T: Tale, then: (f: () => void) => void): Way[] {
   return l;
 }
 /** Combien garder de chaque matière pour les chantiers et les services en attente. */
+/** Ce que le sac contient de trop, une fois les chantiers et les services servis. */
+export const spare = (s: Story): Record<string, number> => { const o: Record<string, number> = {}; for (const k in s.bag) { const n = s.bag[k] - keep(k, s); if (n > 0) o[k] = n; } return o; };
 function keep(k: string, s: Story): number { let n = 0; for (const w of WORKS) if (!s.works.includes(w.id)) n += w.need[k] ?? 0; for (const q of QUESTS) if (q.bag === k && s.quests[q.id] !== -1) n += q.n; return n; }
 
 // --- Contrats ---------------------------------------------------------------------------
@@ -146,8 +148,8 @@ export function* mapOf(T: Tale): Play {
   if (st.zone !== 'lumignon') l.push({ t: `★ ${ZONES[st.zone].name}`, d: `Mission : ${st.goal}. Niveau conseillé : ${ZONES[st.zone].lvl}.`, z: st.zone });
   if (s.contract) l.push({ t: `Contrat : ${s.contract.title}`, d: `${ZONES[s.contract.zone].name}. ${s.contract.gold} or, ${s.contract.rep} renommée.`, z: s.contract.zone });
   const free = opened(s).filter(o => o !== st.zone && o !== s.contract?.zone).reverse(); if (s.step > 12) free.unshift('arene');
-  yield d.choose([...l.map(o => ({ t: o.t, d: o.d })), ...(free.length ? [{ t: 'Partir à l’aventure', d: 'Un lieu déjà ouvert : or, coffres, matières, gardien.' }] : []), { t: 'Rester au village' }]); if (d.skipping) return; const go = (o: ZoneId): void => { d.sound('portal'); T.depart(o); };
-  if (d.picked < l.length) { go(l[d.picked].z); return; } if (!free.length || d.picked > l.length) return;
+  yield d.choose([...l.map(o => ({ t: o.t, d: o.d })), ...(free.length ? [{ t: 'Partir à l’aventure', d: 'Un lieu déjà ouvert : or, coffres, matières, gardien.' }, { t: 'Sortir à pied, sur la route', d: 'Le pays autour : bourgs, marchands, cueillette, et l’entrée de chaque lieu.' }] : []), { t: 'Rester au village' }]); if (d.skipping) return; const go = (o: ZoneId): void => { d.sound('portal'); T.depart(o); };
+  if (d.picked < l.length) { go(l[d.picked].z); return; } if (free.length && d.picked === l.length + 1) { go('pays'); return; } if (!free.length || d.picked > l.length) return;
   const n = free.length > 6 ? 5 : 6, more = free.length > n; for (let i = 0; ; i = i + n >= free.length ? 0 : i + n) { const part = free.slice(i, i + n);
     yield d.choose([...part.map(o => ({ t: ZONES[o].name, d: o === 'arene' ? 'Un duel contre un champion tiré au sort.' : `${ZONES[o].sub}. Niveau conseillé : ${ZONES[o].lvl}.` })), ...(more ? [{ t: 'Voir d’autres lieux' }] : []), { t: 'Finalement, non' }]);
     if (d.skipping) return; if (d.picked < part.length) { go(part[d.picked]); return; } if (!more || d.picked > part.length) return; }

@@ -3,8 +3,8 @@ import { AFFIXES } from './data/foes.ts';
 const q = new URLSearchParams(location.search);
 if (q.has('l') || q.has('z')) void import('./preview.ts');
 else void (async () => {
-  const [{ Game }, { Bot }, { loadAll }, { newRun, derive }, { SKILLS }] = await Promise.all([import('./game/game.ts'), import('./game/bot.ts'), import('./render/assets.ts'), import('./game/run.ts'), import('./data/items.ts')]);
-  const g = new Game(document.getElementById('c') as HTMLCanvasElement, document.getElementById('ui')!); const w = window as unknown as Record<string, unknown>; w.game = g; w.AFFIXES = AFFIXES; await document.fonts.ready; await loadAll(k => g.ui.boot(k));
+  const [{ Game }, { Bot }, { loadAll }, { startReel }, { newRun, derive }, { SKILLS }] = await Promise.all([import('./game/game.ts'), import('./game/bot.ts'), import('./render/assets.ts'), import('./render/reel.ts'), import('./game/run.ts'), import('./data/items.ts')]);
+  const g = new Game(document.getElementById('c') as HTMLCanvasElement, document.getElementById('ui')!); const w = window as unknown as Record<string, unknown>; w.game = g; w.AFFIXES = AFFIXES; await document.fonts.ready; await loadAll(k => g.ui.boot(k)); await startReel(); await import('./render/pc.ts').then(p => p.pcLoad([...new Set(Object.values(p.ARMES))], true)); (await import('./render/who.ts')).dress();
   if (q.has('hist')) { // Banc d'essai de l'histoire : ?hist=étape&f=classe&lvl=niveau.
     const { bench } = await import('./story/bench.ts'); g.applyOpt(); g.eng.autoOn = false; g.eng.setQuality((q.get('q') || 'moyen') as 'moyen'); g.run = bench(q); g.sheet = derive(g.run); g.run.hp = g.sheet.maxHp; g.run.mp = g.sheet.maxMp; await g.level(); if (q.has('bot')) g.bot = new Bot(g); w.step = (n: number, dt = 1 / 60) => { for (let i = 0; i < n; i++) g.frame(dt, dt); }; w.ready = true; return;
   }

@@ -40,8 +40,8 @@ export class Champi extends Beast {
 /** Loup de brume, ou molosse de braise quand `hot` : quatre pattes, galop, morsure, hurlement. */
 export class Wolf extends Beast {
   private body = new THREE.Group(); private head = new THREE.Group(); private jaw: THREE.Mesh; private tail = new THREE.Group(); private legs: { a: THREE.Group; b: THREE.Group; f: number; s: number }[] = [];
-  constructor(size = 1, hot = false) {
-    super(size); const fur = this.mat({ color: hot ? 0x2a1c1a : 0x7e8698, roughness: 0.9 }), pale = this.mat({ color: hot ? 0x3a2420 : 0xc8ccd6, roughness: 0.9 }), dark = this.mat({ color: hot ? 0x120c0c : 0x3c4252, roughness: 0.8 }), lava = this.mat({ color: 0xff6a20, emissive: 0xff5a10, emissiveIntensity: 1.6 }), fang = this.mat({ color: 0xf4ecd8, roughness: 0.4 });
+  constructor(size = 1, hot = false, tenue?: 'griffon' | 'os') {
+    super(size); const fur = this.mat({ color: tenue === 'griffon' ? 0xb0803a : tenue ? 0xd8ceb4 : hot ? 0x2a1c1a : 0x7e8698, roughness: 0.9 }), pale = this.mat({ color: hot ? 0x3a2420 : 0xc8ccd6, roughness: 0.9 }), dark = this.mat({ color: hot ? 0x120c0c : 0x3c4252, roughness: 0.8 }), lava = this.mat({ color: 0xff6a20, emissive: 0xff5a10, emissiveIntensity: 1.6 }), fang = this.mat({ color: 0xf4ecd8, roughness: 0.4 });
     this.body.position.y = 0.78; this.put(this.body, BALL, fur, 0, 0.04, 0.3, 0.3, 0.33, 0.4); this.put(this.body, BALL, fur, 0, 0, -0.28, 0.24, 0.26, 0.42); this.put(this.body, BALL, pale, 0, -0.1, 0.36, 0.2, 0.22, 0.34); for (const [z, r] of [[0.42, 0.26], [0.2, 0.22], [-0.05, 0.16]]) this.put(this.body, CONE, dark, 0, 0.2, z, 0.12, r, 0.16).rotation.x = -0.6;
     if (hot) for (const [x, y, z] of [[0.24, 0.16, 0.34], [-0.24, 0.16, 0.34], [0.2, 0.12, -0.2], [-0.2, 0.12, -0.2], [0, 0.28, -0.35]]) this.put(this.body, BALL, lava, x, y, z, 0.05, 0.03, 0.15).castShadow = false;
     this.head.position.set(0, 0.24, 0.66); this.put(this.head, BALL, fur, 0, 0, 0, 0.21, 0.2, 0.22); this.put(this.head, BALL, pale, 0, -0.03, 0.22, 0.11, 0.09, 0.2); this.put(this.head, BALL, dark, 0, 0.01, 0.42, 0.045); this.jaw = this.put(this.head, BALL, hot ? lava : dark, 0, -0.1, 0.18, 0.085, 0.04, 0.18);
@@ -49,8 +49,11 @@ export class Wolf extends Beast {
     this.tail.position.set(0, 0.08, -0.64); const tl = this.put(this.tail, BALL, hot ? lava : fur, 0, 0, -0.26, 0.09, 0.09, 0.32); void tl; this.body.add(this.tail);
     for (const f of [1, -1]) for (const s of [-1, 1]) { const a = new THREE.Group(), b = new THREE.Group(); a.position.set(s * 0.17, -0.06, f * 0.34 - 0.02); this.put(a, LIMB, fur, 0, 0, 0, 0.1, -0.4, 0.12); b.position.y = -0.36; this.put(b, LIMB, dark, 0, 0, 0, 0.055, -0.36, 0.06); this.put(b, BALL, dark, 0, -0.35, 0.05, 0.075, 0.045, 0.11); a.add(b); this.body.add(a); this.legs.push({ a, b, f, s }); }
     this.g.add(this.body);
+    if (tenue) { const p = this.mat({ color: tenue === 'os' ? 0x8a7f68 : 0xe8d8b0, roughness: 0.9, side: THREE.DoubleSide }); if (tenue === 'griffon') { const b = this.put(this.head, CONE, this.mat({ color: 0xe0a030, roughness: 0.4, metalness: 0.4 }), 0, 0.02, 0.2, 0.13, 0.5, 0.15); b.rotation.x = 1.9; } else for (const s of [-1, 1]) this.put(this.head, CONE, p, s * 0.12, 0.14, -0.05, 0.05, 0.5, 0.05).rotation.set(-1, 0, -s * 0.3); for (const s of [-1, 1]) { const a = new THREE.Group(); a.position.set(s * 0.18, 0.22, 0.2); for (let i = 0; i < 5; i++) { const q = this.put(a, BALL, tenue === 'os' ? p : i % 2 ? fur : p, s * (0.42 + i * 0.1), 0.18 - i * 0.05, -i * 0.13, 0.55 - i * 0.05, 0.02, tenue === 'os' ? 0.035 : 0.1); q.rotation.y = s * (0.15 + i * 0.16); q.rotation.z = s * 0.35; } this.body.add(a); this.wings.push(a); } }
   }
+  private wings: THREE.Group[] = [];
   protected pose(): void {
+    this.wings.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * (Math.sin(this.t * (3 + this.run * 6)) * (0.12 + this.wind * 0.5) + 0.1); });
     const w = this.wind, h = this.hit, n = this.name, d = this.dead, k = this.t * 13, r = this.run, back = h > 0 ? 1 - ease(clamp(h * 5)) : w, snap = h > 0 ? Math.sin(Math.min(1, h * 2.4) * 3.14) : 0, howl = n === 'hurle' ? w * (1 - ease(clamp((h - 0.5) * 2))) : 0, low = howl ? 0 : back;
     this.body.position.y = 0.78 + Math.abs(Math.sin(k)) * 0.1 * r - low * 0.22 - d * 0.5 + Math.sin(this.t * 2.6) * 0.012; this.body.position.z = -low * 0.2 + snap * 0.35; this.body.rotation.set(Math.sin(k) * 0.12 * r + low * 0.12 - snap * 0.3 - howl * 0.2, 0, d * 1.5 + this.flinch * 0.2);
     this.head.rotation.x = -howl * 1.1 + low * 0.25 - Math.sin(k) * 0.1 * r + Math.sin(this.t * 1.3) * 0.05; this.head.rotation.y = Math.sin(this.t * 0.7) * 0.2 * (1 - r) * (n ? 0 : 1); this.jaw.rotation.x = Math.max(low * 0.6, howl * 0.5, snap * 0.2) ; this.jaw.position.y = -0.1 - this.jaw.rotation.x * 0.1;
@@ -89,15 +92,17 @@ export class Waxman extends Beast {
 
 /** Vieille Souche : un arbre qui n'a jamais aimé les bûcherons. */
 export class Stump extends Beast {
+  private cous: THREE.Group[] = [];
   private trunk = new THREE.Group(); private arms: { a: THREE.Group; b: THREE.Group; s: number }[] = []; private leaf: THREE.Mesh[] = []; private maw: THREE.Mesh; private roots: THREE.Mesh[] = [];
-  constructor(size = 1) {
-    super(size); const bark = this.mat({ color: 0x5a3d28, roughness: 0.95 }), pale = this.mat({ color: 0x8a6242, roughness: 0.9 }), moss = this.mat({ color: 0x5c8a34, roughness: 0.95, emissive: 0x0c1804 }), ink = this.mat({ color: 0x0c0604 }), glow = this.mat({ color: 0xffa030, emissive: 0xff7a10, emissiveIntensity: 1.3 });
+  constructor(size = 1, hydre = false) {
+    super(size); const bark = this.mat({ color: hydre ? 0x2e6a58 : 0x5a3d28, roughness: 0.95 }), pale = this.mat({ color: 0x8a6242, roughness: 0.9 }), moss = this.mat({ color: 0x5c8a34, roughness: 0.95, emissive: 0x0c1804 }), ink = this.mat({ color: 0x0c0604 }), glow = this.mat({ color: 0xffa030, emissive: 0xff7a10, emissiveIntensity: 1.3 });
     this.put(this.trunk, LIMB, bark, 0, 0, 0, 0.78, 1.7, 0.7); this.put(this.trunk, LIMB, pale, 0, 1.5, 0, 0.56, 0.35, 0.5); this.put(this.trunk, BALL, bark, 0, 1.25, 0.32, 0.5, 0.16, 0.26).rotation.x = 0.3; this.put(this.trunk, CONE, bark, 0, 1.02, 0.48, 0.11, 0.42, 0.12).rotation.x = 1.9; this.maw = this.put(this.trunk, BALL, ink, 0, 0.62, 0.5, 0.33, 0.12, 0.2); this.put(this.trunk, BALL, glow, 0, 0.6, 0.46, 0.22, 0.07, 0.18).castShadow = false; this.eyes(this.trunk, 0xffb040, 0.24, 1.06, 0.55, 0.085);
     for (let i = 0; i < 7; i++) { const a = i * 0.9, r = 0.55; this.put(this.trunk, CONE, bark, Math.cos(a) * 0.4, 1.7, Math.sin(a) * 0.36, 0.1, 0.35 + (i % 3) * 0.16, 0.1); this.leaf.push(this.put(this.trunk, BALL, moss, Math.cos(a) * r, 2.05 + (i % 2) * 0.24, Math.sin(a) * r, 0.42, 0.34, 0.42)); const q = this.put(this.g, LIMB, bark, Math.cos(a) * 0.55, 0.12, Math.sin(a) * 0.5, 0.17, 0.85, 0.15); q.rotation.set(Math.sin(a) * 1.45, 0, -Math.cos(a) * 1.45); this.roots.push(q); }
     for (const s of [-1, 1]) { const a = new THREE.Group(), b = new THREE.Group(); a.position.set(s * 0.6, 1.3, 0.05); this.put(a, LIMB, bark, 0, 0, 0, 0.19, -0.95, 0.19); b.position.y = -0.88; this.put(b, LIMB, pale, 0, 0, 0, 0.16, -0.85, 0.16); for (let i = -1; i < 2; i++) this.put(b, CONE, bark, i * 0.13, -0.8, 0.02, 0.07, -0.42, 0.07).rotation.z = i * 0.35; this.put(b, BALL, moss, 0, -0.1, 0, 0.24, 0.16, 0.24); a.add(b); this.trunk.add(a); this.arms.push({ a, b, s }); }
-    this.g.add(this.trunk);
+    this.g.add(this.trunk); if (hydre) for (const s of [-1, 0, 1]) { const c = new THREE.Group(); c.position.set(s * 0.42, 1.75, 0.1); this.put(c, LIMB, bark, 0, 0, 0, 0.2, 1.1, 0.2); this.put(c, BALL, bark, 0, 1.15, 0.14, 0.24, 0.2, 0.36); this.put(c, BALL, pale, 0, 1.06, 0.24, 0.16, 0.07, 0.28); this.eyes(c, 0xffe060, 0.13, 1.24, 0.34, 0.05); c.rotation.z = -s * 0.4; this.trunk.add(c); this.cous.push(c); }
   }
   protected pose(): void {
+    this.cous.forEach((c, i) => { c.rotation.x = Math.sin(this.t * 1.7 + i * 2) * 0.16 + this.wind * -0.4 + (this.hit > 0 ? 0.6 * Math.sin(Math.min(1, this.hit * 2) * 3.14) : 0); });
     const w = this.wind, h = this.hit, n = this.name, t = this.t, d = this.dead, k = t * 5, up = h > 0 ? 1 - ease(clamp(h * 5)) : w, dn = ease(clamp(h * 5)) * (1 - ease(clamp((h - 0.5) * 2)));
     this.trunk.rotation.set(-up * 0.2 + dn * 0.42 + d * 1.35, 0, Math.sin(k) * 0.07 * this.run + Math.sin(t * 1.1) * 0.02 + this.flinch * 0.08); this.g.position.y = Math.abs(Math.sin(k)) * 0.05 * this.run - d * 0.3; this.maw.scale.y = 0.12 + (n === 'graines' || n === 'cri' ? up * 0.26 + dn * 0.2 : up * 0.1) + Math.sin(t * 2) * 0.01;
     for (const q of this.arms) { q.a.rotation.set(-0.25 + Math.sin(k + q.s) * 0.25 * this.run, 0, q.s * (0.35 + Math.sin(t * 1.3) * 0.05)); q.b.rotation.set(-0.5, 0, 0); if (n === 'marteau' || n === 'racines') { q.a.rotation.x = -2.7 * up - 1.1 * dn; q.b.rotation.x = -0.5 * up; } else if (n === 'balaye' && q.s > 0) { q.a.rotation.set(-1.4, 0, 1.3 * up - 1.4 * dn); q.b.rotation.x = -0.2; } else if (n) { q.a.rotation.z = q.s * (0.35 + up * 1.5); } }
@@ -119,6 +124,6 @@ export class Queen extends Slime {
 export function beast(id: string, size: number, tint?: number): Puppet | null {
   switch (id) {
     case 'champi': return new Champi(size, tint); case 'loup': return new Wolf(size); case 'molosse': return new Wolf(size, true); case 'follet': return new Wisp(size, tint);
-    case 'ciergeux': return new Waxman(size, tint); case 'souche': return new Stump(size); case 'reine': return new Queen(size, tint); default: return null;
+    case 'ciergeux': return new Waxman(size, tint); case 'souche': return new Stump(size); case 'reine': return new Queen(size, tint); case 'griffon': return new Wolf(size, false, 'griffon'); case 'dragonos': return new Wolf(size, false, 'os'); case 'hydre': return new Stump(size, true); default: return null;
   }
 }

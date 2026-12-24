@@ -1,11 +1,11 @@
-// Toute l'histoire depuis le vrai menu, jouée par le robot : node scripts/aventure.mjs journal.txt [choix] [minutes max] [tel]
+// Toute l'histoire depuis le vrai menu, jouée par le robot : node scripts/aventure.mjs journal.txt [choix] [minutes max] [tel|ancien]
 // COUPE=1 : ferme et rouvre le jeu deux fois par étape (pendant la scène, puis en pleine mission) et compare la partie retrouvée.
 // Après trois morts à la même étape, le héros devient invincible pour la passer (noté « aide » dans le journal).
 import puppeteer from 'puppeteer-core'; import { writeFileSync, appendFileSync } from 'node:fs';
 const [out, choix = '0', max = '9', tel] = process.argv.slice(2), pick = +choix; writeFileSync(out, ''); const log = s => { appendFileSync(out, s + '\n'); console.log(s); };
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, protocolTimeout: 240000, args: ['--force_high_performance_gpu', '--enable-gpu', '--use-angle=d3d11', '--mute-audio'], defaultViewport: tel ? { width: 844, height: 390, isMobile: true, hasTouch: true } : { width: 1280, height: 720 } });
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, protocolTimeout: 240000, args: ['--force_high_performance_gpu', '--enable-gpu', '--use-angle=d3d11', '--mute-audio'], defaultViewport: tel && tel !== 'ancien' ? { width: 844, height: 390, isMobile: true, hasTouch: true } : { width: 1280, height: 720 } });
 const p = await b.newPage(), errs = new Map(); p.on('pageerror', e => errs.set(e.stack.slice(0, 500), (errs.get(e.stack.slice(0, 500)) ?? 0) + 1)); p.on('console', m => { if (m.type() === 'error') { const t = m.text().slice(0, 200); errs.set(t, (errs.get(t) ?? 0) + 1); } });
-await p.goto('http://localhost:5199/?robot' + (tel ? '&touch' : '')); await p.waitForFunction('window.ready', { timeout: 90000 }); await p.evaluate(() => document.querySelector('[data-a=tale]').click());
+await p.goto('http://localhost:5199/?robot' + (tel === 'ancien' ? '&ancien' : tel ? '&touch' : '')); await p.waitForFunction('window.ready', { timeout: 90000 }); await p.evaluate(() => document.querySelector('[data-a=tale]').click());
 const coupes = new Map();
 let force = 0, step = -1, sim = 0, t0 = 0, morts = 0, aide = -1, calme = 0, was = ''; const start = Date.now();
 while (Date.now() - start < max * 60000) {

@@ -46,21 +46,22 @@ export function meal(k: string): { n: string; d: string; m: Mods } | null {
 }
 const owned = (s: Story): string[] => ORDER.filter(i => (s.bag[i] ?? 0) > 0);
 
-export function* cook(d: Director, T: Tale): Play {
+export function* cook(d: Director, T: Tale, feu?: { x: number; z: number }): Play {
   const g = T.g, s = T.story, book = s.recipes ??= [];
-  if (owned(s).reduce((n, i) => n + s.bag[i], 0) < 2) { yield d.say('braise', 'Il me faut deux choses à mettre dedans. Dehors, ça se ramasse. Ne me demande pas si ça se mange.'); return; }
+  if (owned(s).reduce((n, i) => n + s.bag[i], 0) < 2) { yield feu ? d.tell('Il faut deux ingrédients. La campagne en est pleine.') : d.say('braise', 'Il me faut deux choses à mettre dedans. Dehors, ça se ramasse. Ne me demande pas si ça se mange.'); return; }
   const pick = function* (q: string, a?: string): Generator<any, string, any> {
     const l = owned(s).filter(i => i !== a || s.bag[i] > 1); yield d.choose([...l.map(i => { const k = a && key(a, i); return { t: `${BAG[i].name} (${s.bag[i] - (i === a ? 1 : 0)})`, d: k ? (book.includes(k) ? `${DISH[k].n} : ${effect(k)}.` : `Jamais essayé. ${ING[i][0]}, et peut-être mieux.`) : ING[i][0] }; }), { t: 'Rien, finalement' }], false, q); return d.skipping ? '' : l[d.picked] ?? '';
   };
   const a: string = yield* pick('Dans la marmite'); if (!a) return; const b: string = yield* pick(`${BAG[a].name}, et puis ?`, a); if (!b) return;
-  const k = key(a, b), dish = DISH[k], fresh = !book.includes(k), B = d.who('braise'), x = B.x + Math.sin(B.rot) * 0.9, z = B.z + Math.cos(B.rot) * 0.9; s.bag[a]--; s.bag[b]--; s.meal = k; tieIn(g.run); g.refresh(); g.run.hp = derive(g.run).maxHp;
-  d.act('braise', 'Interact'); d.sound('fuse', 0.6); for (const [i, c] of [ING[a][2], ING[b][2]].entries()) { g.fx.burst(x, 0.9, z, { n: 14, color: c, speed: 1.6, up: 3, life: 0.9, size: 0.16, grav: -2 }); g.fx.pillar(x, z, 0.5, 2 + i, c, 0.9); d.sound('potion', 0.7, 0.8 + i * 0.3); yield 0.55; }
+  const k = key(a, b), dish = DISH[k], fresh = !book.includes(k), B = feu ? null : d.who('braise'), x = feu ? feu.x : B!.x + Math.sin(B!.rot) * 0.9, z = feu ? feu.z : B!.z + Math.cos(B!.rot) * 0.9; s.bag[a]--; s.bag[b]--; s.meal = k; tieIn(g.run); g.refresh(); g.run.hp = derive(g.run).maxHp;
+  if (!feu) d.act('braise', 'Interact'); d.sound('fuse', 0.6); for (const [i, c] of [ING[a][2], ING[b][2]].entries()) { g.fx.burst(x, 0.9, z, { n: 14, color: c, speed: 1.6, up: 3, life: 0.9, size: 0.16, grav: -2 }); g.fx.pillar(x, z, 0.5, 2 + i, c, 0.9); d.sound('potion', 0.7, 0.8 + i * 0.3); yield 0.55; }
   d.sound(fresh ? 'perfect' : 'buy', 0.7); yield d.card(dish.n, `${fresh ? 'Nouvelle recette ! ' : ''}${effect(k)}.`, 2.8); d.uncard();
   if (fresh) {
     book.push(k); if (d.folk.has(dish.who)) { if (dish.who !== 'braise') d.on1(dish.who, 3.2); yield d.say(dish.who, dish.say, { act: 'Cheer' }); }
     const n = book.length; if (n === 7 || n === 14) { g.run.pts++; g.gain('🍲', `${n} recettes`, 'Braise t’apprend un tour. Un point de compétence.', '#ff9a5a', 'relic'); }
     if (n === RECIPES) { const r = g.things.relic(true); if (r) g.things.giveRelic(r); g.gain('🍲', 'Le carnet est plein', 'Vingt et une soupes. Aucune plainte officielle.', '#ffd070', 'relic'); }
   }
+  if (feu) { yield d.tell(fresh ? 'Une recette de plus dans le carnet. Ça tient jusqu’au retour au village.' : 'Ça tient au ventre jusqu’au retour au village.'); return; }
   d.two('zero', 'braise', 5.6, { h: 1.25 }); yield d.say('braise', fresh ? 'Je la note. Ça tient jusqu’à ton retour.' : 'Comme d’habitude. Ça tient jusqu’à ton retour.');
 }
 export const soupLine = (s: Story): string => { const m = s.meal && meal(s.meal); return m ? `Au ventre : ${m.n}. ${m.d}.` : `Deux matières, un effet jusqu’au retour. Carnet : ${s.recipes?.length ?? 0}/${RECIPES}.`; };

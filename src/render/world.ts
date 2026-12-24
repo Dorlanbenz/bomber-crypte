@@ -1,3 +1,5 @@
+import { NAT } from './nature.ts';
+import { REEL } from './reel.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CELL, T, floodFill, type Dungeon } from '../core/dungeon.ts';
@@ -57,6 +59,11 @@ export function flatten(src: THREE.Object3D): THREE.Object3D {
   return out;
 }
 
+/** Eau de plein air : vaguelettes, reflet du ciel, écume au bord. */
+const LAC = `vec2 e=vec2(.06,0.),t1=vec2(uTime*.22,uTime*.13); vec2 g=w.xz*.9; float a0=fbm(g+t1)+.6*vn(g*2.7-t1*2.),ax=fbm(g+e.xy+t1)+.6*vn((g+e.xy)*2.7-t1*2.),ay=fbm(g+e.yx+t1)+.6*vn((g+e.yx)*2.7-t1*2.);
+  vec3 N=normalize(vec3((a0-ax)*1.5,1.,(a0-ay)*1.5)),V=normalize(cameraPosition-w),S=normalize(vec3(.45,.75,-.35)); float jour=clamp(dot(uFogCol,vec3(.6))*2.2,.1,1.15),fr=.04+.96*pow(1.-max(dot(N,V),0.),4.);
+  float fond=smoothstep(.05,.95,c)*.7+.3*fbm(w.xz*.12+3.); col=mix(vec3(.10,.17,.12),vec3(.018,.065,.085),fond)*jour; col=mix(col,(uFogCol*.9+vec3(.05,.08,.12)*jour)*1.1,clamp(fr*1.5,0.,.75));
+  col+=vec3(1.,.93,.8)*pow(max(dot(N,normalize(S+V)),0.),160.)*jour*.9; float b=1.-smoothstep(0.,.3,c+.10*sin(uTime*.9+fbm(w.xz*.8)*9.)); col+=vec3(.42,.48,.46)*b*smoothstep(.42,.62,fbm(w.xz*2.6+t1*1.5))*jour*.6;`;
 const LIQ: Record<string, string> = {
   water: 'col=mix(vec3(.01,.03,.035),vec3(.05,.13,.14),n); col+=vec3(.35,.5,.5)*pow(max(n2,0.),7.)*1.3;',
   deep: 'col=mix(vec3(.004,.012,.05),vec3(.03,.1,.28),n); col+=vec3(.3,.55,1.)*pow(max(n2,0.),6.)*2.;',
@@ -93,8 +100,8 @@ export class World {
 
   static async build(eng: Engine, d: Dungeon, def: LevelDef, seed: number): Promise<World> {
     const w = new World(d, def, eng);
-    freeTex(new Set([def.wall, def.floor]));
-    const [wallM, floorM] = await Promise.all([stone(def.wall, def.wallTint, 0.95, 1.5, true), stone(def.floor, def.floorTint, def.floorRough, 1.2, false)]);
+    const vrai = REEL && def.floor === 'stone_tiles_02' ? '../pc/tex/cobblestone_floor_04' : def.floor; freeTex(new Set([def.wall, vrai, ...NAT.textures(def)])); await NAT.load(def, o => w.owned.push(o));
+    const [wallM, floorM] = await Promise.all([stone(def.wall, def.wallTint, 0.95, 1.5, true), stone(vrai, def.floorTint, def.floorRough, 1.2, false)]);
     w.owned.push(wallM, floorM);
     w.stoneWork(wallM, floorM);
     w.dress(new Rng(seed ^ 0x5bd1e995), wallM);
@@ -103,7 +110,7 @@ export class World {
     U.uFogCol.value.set(def.fog); U.uFogH.value = def.fogH; U.uRim.value.set(def.rim); U.uSight.value = def.sight; U.uOut.value = def.out ? 1 : 0; U.uFar.value.set(def.out?.far ?? 0);
     if (def.out) { w.seen.fill(1); w.vis.fill(1); w.visBuf.fill(255); w.visTex.needsUpdate = true; }
     eng.sun.color.set(def.sun[0]); eng.sun.intensity = def.sun[1] * 2.1; eng.hemi.color.set(def.sky[0]); eng.hemi.groundColor.set(def.sky[1]); eng.hemi.intensity = def.sky[2] * 2.6;
-    eng.heroLight.color.set(def.hero); eng.heroLight.intensity = def.heroK ?? 15; eng.scene.environmentIntensity = def.env; eng.setGrade(def.grade);
+    eng.heroLight.color.set(def.hero); eng.heroLight.intensity = def.heroK ?? 15; eng.scene.environmentIntensity = def.env; eng.setGrade(def.grade); eng.setAir(NAT.ciel, NAT.tour); if (NAT.c) { eng.scene.environmentIntensity = NAT.c.env; eng.hemi.intensity *= 0.42; eng.sun.intensity *= NAT.c.soleil; }
     eng.scene.add(w.group); eng.before.add(w.sift);
     return w;
   }
@@ -161,11 +168,11 @@ export class World {
     if (liquid.i.length) {
       const g = liquid.build(); this.owned.push(g);
       const m = new THREE.ShaderMaterial({
-        uniforms: { uTime: U.uTime, uVis: U.uVis, uVisSize: U.uVisSize, uHero: U.uHero },
+        uniforms: { uTime: U.uTime, uVis: U.uVis, uVisSize: U.uVisSize, uHero: U.uHero, uFogCol: U.uFogCol },
         vertexShader: 'attribute vec3 color; varying vec3 w; varying float c; void main(){ c=color.x; w=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }',
-        fragmentShader: `varying vec3 w; varying float c; uniform float uTime; uniform sampler2D uVis; uniform vec2 uVisSize; uniform vec3 uHero; ${NOISE}
+        fragmentShader: `varying vec3 w; varying float c; uniform float uTime; uniform sampler2D uVis; uniform vec2 uVisSize; uniform vec3 uHero,uFogCol; ${NOISE}
           void main(){ vec2 p=w.xz*.55; vec2 q=vec2(fbm(p+uTime*.07),fbm(p+5.2-uTime*.06)); float n=fbm(p+q*1.6+uTime*.04); float n2=1.-abs(2.*vn(p*2.2+q*2.5+uTime*.15)-1.);
-          vec3 col; ${LIQ[def.hazard]} float v=texture2D(uVis,w.xz/uVisSize).r; col*=.35+.65*smoothstep(0.,.5,c); col*=v*v*(1.-.8*smoothstep(12.,26.,length(w.xz-uHero.xz))); gl_FragColor=vec4(col,1.); }`,
+          vec3 col; ${d.open && def.hazard === 'water' ? `${LAC} col=mix(uFogCol,col,1.-.75*smoothstep(26.,60.,length(w.xz-uHero.xz)));` : `${LIQ[def.hazard]} float v=texture2D(uVis,w.xz/uVisSize).r; col*=.35+.65*smoothstep(0.,.5,c); col*=v*v*(1.-.8*smoothstep(12.,26.,length(w.xz-uHero.xz)));`} gl_FragColor=vec4(col,1.); }`,
       });
       this.owned.push(m); this.group.add(new THREE.Mesh(g, m));
       if (def.hazard === 'lava' || def.hazard === 'void' || def.hazard === 'poison') {
