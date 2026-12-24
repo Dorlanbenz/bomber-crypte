@@ -1,7 +1,8 @@
+import { civil } from '../story/save.ts';
 import * as THREE from 'three';
 import { T } from '../core/dungeon.ts';
 import { baseOf, HEROES, SKILLS, type Style, legendOf } from '../data/items.ts';
-import { Model } from '../render/model.ts';
+import { Model, type LookDef } from '../render/model.ts';
 import { orb, Trail } from '../render/fx.ts';
 import { inShape, type Elem } from './combat.ts';
 import { WEB_SLOW } from './webs.ts';
@@ -9,6 +10,8 @@ import type { Foe } from './foe.ts';
 import { FURY, gainFury, unleash } from './fury.ts';
 import type { Game } from './game.ts';
 
+import { CAST } from '../story/cast.ts';
+export const heroLook = (id: keyof typeof HEROES): LookDef => { const h = HEROES[id]; return { char: h.char, scale: 0.82, head: 0.74, hide: h.hide ? new RegExp(h.hide) : undefined }; };
 export interface Hurt { x: number; z: number; knock?: number; foe?: Foe | null; parry?: boolean; shot?: boolean; pure?: boolean; }
 export type HurtResult = 'none' | 'hit' | 'parried' | 'blocked' | 'dodged';
 type St = 'free' | 'atk' | 'dodge' | 'guard' | 'cast' | 'stun' | 'dead' | 'leap' | 'dash' | 'spin' | 'use' | 'charge';
@@ -36,13 +39,15 @@ export const isMelee = (s: Style): boolean => s in MELEE;
 
 export class Hero {
   g: Game; m: Model; trail: Trail[]; private run0 = false; private ux = 0; private uz = 0; x = 0; z = 0; y = 0; rot = 0; vx = 0; vz = 0; st: St = 'free'; t = 0; dead = false; counter = 0; perfect = 0; inv = 0; guardBar = 100; charges = 1; dodgeT = 0; bombT = 0; cds: Record<string, number> = {}; buff = { t: 0, dmg: 0, armor: 0 }; chillT = 0; shield = 0;
-  private kx = 0; private kz = 0; private combo = 0; private comboT = 0; private sw: Swing | null = null; private dur = 0; private wind = 0; private fired = false; private dx = 0; private dz = 1; private dashHit = new Set<Foe>(); private aimT = 0; private perfDone = false; private lx = 0; private lz = 0; private sx = 0; private sz = 0; private next = 0; private n = 0; private done: (() => void) | null = null; private stepT = 0; private hazT = 0; private hold = false; private guardUp = false; private load = 0; private dodged = 0; private pow = 1; lastFoe: Foe | null = null; idleT = 0; private slot = -1;
-  constructor(g: Game) { this.g = g; this.trail = [new Trail(g.eng.scene), new Trail(g.eng.scene)]; const h = HEROES[g.run.hero]; this.m = new Model({ char: h.char, scale: 0.82, head: 0.74, hide: h.hide ? new RegExp(h.hide) : undefined }); this.equip(); g.eng.scene.add(this.m.root); this.m.onStep = i => this.foot(i); this.charges = g.sheet.dodges; }
+  kx = 0; kz = 0; private combo = 0; private comboT = 0; private sw: Swing | null = null; private dur = 0; private wind = 0; private fired = false; private dx = 0; private dz = 1; private dashHit = new Set<Foe>(); private aimT = 0; private perfDone = false; private lx = 0; private lz = 0; private sx = 0; private sz = 0; private next = 0; private n = 0; private done: (() => void) | null = null; private stepT = 0; private hazT = 0; private hold = false; private guardUp = false; private load = 0; private dodged = 0; private pow = 1; lastFoe: Foe | null = null; idleT = 0; private slot = -1;
+  constructor(g: Game) { this.g = g; const plain = g.run.story && civil(g.run.story) ? CAST.zero.look : undefined; this.trail = [new Trail(g.eng.scene), new Trail(g.eng.scene)]; const h = HEROES[g.run.hero]; this.m = new Model(plain ?? { char: h.char, scale: 0.82, head: 0.74, hide: h.hide ? new RegExp(h.hide) : undefined }); this.equip(); g.eng.scene.add(this.m.root); this.m.onStep = i => this.foot(i); this.charges = g.sheet.dodges; }
 
   get style(): Style { return baseOf(this.g.run.weapons[this.g.run.cur]!).style; }
-  equip(): void { const w = this.g.run.weapons[this.g.run.cur]!, b = baseOf(w), s = b.scale ?? 1, L = legendOf(w)?.color; this.m.hold('r', b.style === 'tome' ? null : b.model, s, L); if (b.shield) this.m.hold('l', b.shield, s); else this.m.hold('l', b.style === 'dagger' || b.style === 'tome' ? b.model : null, s, L); }
+  equip(): void { const st = this.g.run.story; if (st && civil(st)) { this.m.hold('r', null); this.m.hold('l', null); return; } const w = this.g.run.weapons[this.g.run.cur]!, b = baseOf(w), s = b.scale ?? 1, L = legendOf(w)?.color; this.m.hold('r', b.style === 'tome' ? null : b.model, s, L); if (b.shield) this.m.hold('l', b.shield, s); else this.m.hold('l', b.style === 'dagger' || b.style === 'tome' ? b.model : null, s, L); }
   /** Petites braises qui tombent d'une arme légendaire. */
   ember(color: number): void { const s = this.style === 'tome' ? 'l' : 'r', k = Math.random(); if (this.m.blade(s, BA, BT)) BA.lerp(BT, k); else BA.set(this.x + Math.sin(this.rot) * 0.5, 1.1, this.z + Math.cos(this.rot) * 0.5); this.g.fx.burst(BA.x, BA.y, BA.z, { n: 1, color, speed: 0.4, up: 0.5, life: 0.6, size: 0.09, grav: -0.4, spread: 0.08 }); }
+  /** Rend le corps au récit : plus aucune attaque, garde ou esquive en cours. */
+  calm(): void { this.place(this.x, this.z, this.rot); this.m.root.visible = true; }
   place(x: number, z: number, rot: number): void { this.x = x; this.z = z; this.rot = rot; this.y = 0; this.kx = this.kz = this.vx = this.vz = 0; this.st = this.dead ? 'dead' : 'free'; this.m.root.position.set(x, 0, z); this.m.root.rotation.y = rot; }
 
   heal(n: number, quiet = false): void { const r = this.g.run, b = r.hp; r.hp = Math.min(this.g.sheet.maxHp, r.hp + n); if (!quiet && r.hp - b >= 1) { this.g.number(this.x, 2.1, this.z, Math.round(r.hp - b), 'heal'); this.g.fx.burst(this.x, 0.6, this.z, { n: 14, color: 0x80ff9a, speed: 1.4, up: 2.6, life: 0.8, size: 0.13, grav: -1, spread: 0.5 }); } }
@@ -51,7 +56,7 @@ export class Hero {
 
   hurt(dmg: number, o: Hurt): HurtResult {
     const g = this.g; if (this.dead || g.state !== 'play' || this.st === 'leap' || this.st === 'dash' && !o.pure) return 'none';
-    if (this.st === 'dodge' && this.t < 0.3 && !o.pure) { if (!this.perfDone && this.t < 0.24) { this.perfDone = true; this.perfect = 2.5; g.run.stats.perfects++; g.extra.count('perfects'); g.slow(0.9, 0.35); g.sound('perfect'); gainFury(g, 8); g.pop(this.x, 2.3, this.z, 'ESQUIVE PARFAITE', 'perfect'); g.fx.ring(this.x, this.z, 2, 0x9adcff, 0.5); this.mana(6); g.duos.perfect(); if (g.sheet.chainBomb) g.combat.bomb(this.sx, this.sz, 1 + g.sheet.bombRange, this.bombDmg() * 0.6, false, 0.7); } return 'dodged'; }
+    if (this.st === 'dodge' && this.t < 0.3 && !o.pure) { if (!this.perfDone && this.t < 0.24) { this.perfDone = true; this.perfect = 2.5; g.anime.open(o.foe && !o.foe.gone ? o.foe : null); g.run.stats.perfects++; g.extra.count('perfects'); g.slow(0.9, 0.35); g.sound('perfect'); gainFury(g, 8); g.pop(this.x, 2.3, this.z, 'ESQUIVE PARFAITE', 'perfect'); g.fx.ring(this.x, this.z, 2, 0x9adcff, 0.5); this.mana(6); g.duos.perfect(); if (g.sheet.chainBomb) g.combat.bomb(this.sx, this.sz, 1 + g.sheet.bombRange, this.bombDmg() * 0.6, false, 0.7); } return 'dodged'; }
     if (this.inv > 0 && !o.pure) return 'none'; const front = Math.abs(wrap(Math.atan2(o.x - this.x, o.z - this.z) - this.rot)) < 1.75;
     if (this.st === 'guard' && this.guardUp && front && !o.pure) {
       if (this.t < 0.22 && o.parry) { this.parried(o); return 'parried'; }
@@ -66,7 +71,7 @@ export class Hero {
     if (g.tuto && r.hp < g.sheet.maxHp * 0.15) { r.hp = Math.round(g.sheet.maxHp * 0.7); this.inv = 1.5; g.fx.pillar(this.x, this.z, 1.2, 5, 0x8be58b, 0.9); g.pop(this.x, 2.4, this.z, 'ON REPREND', 'heal'); } if (r.hp <= 0) { if (g.revive()) { r.hp = Math.round(g.sheet.maxHp * 0.5); this.inv = 2.5; g.slow(1.2, 0.3); g.fx.pillar(this.x, this.z, 1.4, 5, 0xffb040, 1.2); g.combat.boom(this.x, this.z, 4, this.g.dmg(2), { color: 0xffb040, cells: false }); g.pop(this.x, 2.4, this.z, 'RENAISSANCE', 'counter'); return; } r.hp = 0; this.dead = true; this.st = 'dead'; this.m.act('Death_A', { hold: true }); g.sound('die'); g.heroDied(); }
   }
   private shove(o: { x: number; z: number }, k: number): void { const dx = this.x - o.x, dz = this.z - o.z, l = Math.hypot(dx, dz) || 1; this.kx += (dx / l) * k * 1.5; this.kz += (dz / l) * k * 1.5; const c = Math.cos(this.rot), n = Math.sin(this.rot), p = Math.min(11, 3 + k) / l; this.m.kick((dx * c - dz * n) * p, (dx * n + dz * c) * p, 1); }
-  private parried(o: Hurt): void { const g = this.g; g.run.stats.parries++; g.extra.count('parries'); gainFury(g, 9); g.duos.parry(); this.inv = 0.4; this.counter = 1.9; this.mana(8); this.t = 0; this.guardBar = Math.min(100, this.guardBar + 30); g.sound('parry'); g.stop(0.08); g.slow(0.35, 0.4); g.shake(0.3); const x = this.x + Math.sin(this.rot) * 0.7, z = this.z + Math.cos(this.rot) * 0.7; g.fx.burst(x, 1.2, z, { n: 26, color: 0xfff0c0, color2: 0xffa030, speed: 8, up: 2, life: 0.4, size: 0.1 }); g.eng.flash(new THREE.Vector3(x, 1.6, z), 0xffe0a0, 50, 7, 0.25); g.pop(this.x, 2.3, this.z, 'PARADE', 'counter'); this.m.act('Block_Attack', { time: 0.35, upper: true }); if (o.foe && !o.shot) { o.foe.stun(1.7, true); this.lastFoe = o.foe; } }
+  private parried(o: Hurt): void { const g = this.g; g.run.stats.parries++; g.tale?.deed('parries'); g.anime.open(o.foe && !o.shot && !o.foe.gone ? o.foe : null); g.extra.count('parries'); gainFury(g, 9); g.duos.parry(); this.inv = 0.4; this.counter = 1.9; this.mana(8); this.t = 0; this.guardBar = Math.min(100, this.guardBar + 30); g.sound('parry'); g.stop(0.08); g.slow(0.35, 0.4); g.shake(0.3); const x = this.x + Math.sin(this.rot) * 0.7, z = this.z + Math.cos(this.rot) * 0.7; g.fx.burst(x, 1.2, z, { n: 26, color: 0xfff0c0, color2: 0xffa030, speed: 8, up: 2, life: 0.4, size: 0.1 }); g.eng.flash(new THREE.Vector3(x, 1.6, z), 0xffe0a0, 50, 7, 0.25); g.pop(this.x, 2.3, this.z, 'PARADE', 'counter'); this.m.act('Block_Attack', { time: 0.35, upper: true }); g.anime.shock(); if (o.foe && !o.shot) { o.foe.stun(1.7, true); this.lastFoe = o.foe; g.anime.parry(o.foe); } }
 
   private go(s: St, d: number): void { this.st = s; this.t = 0; this.dur = d; this.fired = false; this.done = null; this.y = 0; this.guardUp = false; this.load = 0; }
   bombDmg(): number { const g = this.g; return (58 + g.run.lvl * 5) * (1 + 0.35 * (g.run.level + 5 * (g.run.loop ?? 0))) * (1 + g.sheet.bomb); }
@@ -138,10 +143,11 @@ export class Hero {
   }
   /** Fureur : invulnérable pendant le geste, le monde ralentit, puis tout tombe. */
   private fury(): void {
-    const g = this.g, f = FURY[g.run.hero]; g.run.fury = 0; this.inv = Math.max(this.inv, 2.2); this.m.release(); this.go('cast', 0.7); this.wind = 0.42; this.m.act(g.run.hero === 'mage' ? 'Spellcast_Raise' : g.run.hero === 'artificier' ? 'Throw' : 'Cheer', { time: 0.95, fade: 0.06 }); g.slow(0.75, 0.32); g.close(1.5); g.ui.banner(f.n); g.sound('roar', 0.8, 1.5); g.sound('cast', 0.9, 0.7); g.fx.pillar(this.x, this.z, 0.9, 6, f.col, 0.9); g.extra.count('furies'); this.done = () => unleash(g);
+    const g = this.g, f = FURY[g.run.hero]; g.run.fury = 0; this.inv = Math.max(this.inv, 2.2); this.m.release(); this.go('cast', 0.7); this.wind = 0.42; this.m.act(g.run.hero === 'mage' ? 'Spellcast_Raise' : g.run.hero === 'artificier' ? 'Throw' : 'Cheer', { time: 0.95, fade: 0.06 }); g.slow(0.75, 0.32); g.close(1.5); g.anime.fury(f.n, f.col); g.sound('roar', 0.8, 1.5); g.sound('cast', 0.9, 0.7); g.fx.pillar(this.x, this.z, 0.9, 6, f.col, 0.9); g.extra.count('furies'); this.done = () => unleash(g);
   }
   private attack(): void {
     const g = this.g, st = this.style, k = 1 + g.sheet.atk, M = MELEE[st]; this.aimT = 1.1; if (g.run.stats.kills > 2) g.hint('charge', M ? 'Garde l’attaque enfoncée, puis relâche : le coup chargé fait trois fois plus mal.' : 'Attaque juste après une esquive : le tir part plus fort.'); if (M && g.run.stats.kills > 9) g.hint('elan', 'Attaque juste après une esquive : tu portes un coup d’élan.');
+    if (g.anime.pounce(this.rot, 9)) { this.dodged = 0; if (M) { this.combo = 2; const s = M[2]; this.go('atk', s.dur * 0.75 / k); this.sw = s; this.wind = s.wind * 0.45 / k; this.m.windup(s.anim, this.wind); return; } this.pow = 1.8; }
     if (this.dodged > 0) { this.dodged = 0; g.fx.burst(this.x, 0.9, this.z, { n: 10, color: 0x9adcff, speed: 3.2, life: 0.3, size: 0.12 }); g.sound('dodge', 0.5, 1.5); const s = LUNGE[st]; if (s) { this.combo = 0; this.go('atk', s.dur / k); this.sw = s; this.wind = s.wind / k; this.m.windup(s.anim, this.wind); return; } this.pow = 1.6; }
     if (M) { this.combo = this.comboT > 0 || this.st === 'atk' ? (this.combo + 1) % 3 : 0; const s = M[this.combo]; this.go('atk', s.dur / k); this.sw = s; this.wind = s.wind / k; this.m.windup(s.anim, this.wind); return; }
     const s = SHOT[st]!; this.go('atk', s.dur / k); this.sw = null; this.wind = s.wind / k; this.m.act(s.anim, { upper: true, time: Math.min(0.7, s.dur / k + 0.12), from: s.anim === 'Spellcast_Shoot' ? 0.15 : 0, fade: 0.05 });
@@ -151,7 +157,7 @@ export class Hero {
   private crit(): boolean { if (this.perfect > 0) { this.perfect = 0; return true; } return false; }
   private slash(s: Swing): void {
     const g = this.g, k = 1 + g.sheet.atk; this.m.strike(s.anim, this.dur - this.wind); const full = this.load >= 1, col = full ? 0xffa850 : this.counter > 0 ? 0xffe08a : this.perfect > 0 ? 0x9adcff : g.run.hero === 'artificier' ? 0xffc890 : 0xdce6ff; g.fx.slash(this.x, this.combo === 2 ? 1.15 : 1, this.z, this.rot, s.r, s.half * 2, col, 0.22 / k + 0.04, -1, this.combo === 2 ? 0.5 : this.combo ? 0.12 : -0.18, s.heavy ? 0.6 : 0.36, this.combo === 2 ? 0.1 : 0.28); g.sound(s.heavy ? 'heavy' : 'swing', 0.7, 0.92 + Math.random() * 0.2); let n = 0; const c = this.crit();
-    for (const f of [...g.foes]) if (!f.gone && inShape('arc', this.x, this.z, this.rot, s.r, s.half, f.x, f.z, f.r)) { if (!f.def.phase && !g.grid.clear(this.x, this.z, f.x, f.z)) continue; f.hurt(g.dmg(s.mult), { src: 'melee', knock: s.knock, heavy: s.heavy, crit: c }); this.lastFoe = f; n++; }
+    for (const f of [...g.foes]) if (!f.gone && inShape('arc', this.x, this.z, this.rot, s.r, s.half, f.x, f.z, f.r)) { if (!f.def.phase && !g.grid.clear(this.x, this.z, f.x, f.z)) continue; f.hurt(g.dmg(s.mult), { src: 'melee', knock: s.knock, heavy: s.heavy, crit: c }); this.lastFoe = f; n++; if ((full || this.combo === 2) && !f.gone) g.anime.launch(f, f.x - this.x + Math.sin(this.rot), f.z - this.z + Math.cos(this.rot), full ? 13 : 9, g.dmg(s.mult)); }
     if (full) { const x = this.x + Math.sin(this.rot) * 1.6, z = this.z + Math.cos(this.rot) * 1.6; g.fx.ring(x, z, s.r * 0.8, 0xffa850, 0.4); g.fx.scorch(x, z, 1.3, 0x7a4010, 5); g.fx.burst(x, 0.2, z, { n: 16, color: 0xffb060, color2: 0xff5010, speed: 5, up: 3, life: 0.45, size: 0.12 }); g.sound('slam', 0.7, 1.1); g.shake(0.3); if (n) g.stop(0.09); }
     if (full || this.combo === 2) g.legend.swing(); if (n) { g.stop(s.heavy ? 0.07 : 0.035); g.shake(s.heavy ? 0.24 : 0.1); this.mana(2 + n); } g.combat.kick(this.x, this.z, this.rot, s.r, s.half); g.things.strike(this.x, this.z, this.rot, s.r, s.half);
     if (this.style === 'heavy' && this.combo === 2) { const x = this.x + Math.sin(this.rot) * 2, z = this.z + Math.cos(this.rot) * 2; g.fx.ring(x, z, 2.8, 0xffc080, 0.45); g.fx.scorch(x, z, 1.6, 0x604020, 7); g.sound('slam', 0.8); g.shake(0.35); if (baseOf(g.run.weapons[g.run.cur]!).id === 'marteau') g.combat.boom(x, z, 3, g.dmg(0.9), { color: 0xffb060, shake: 0.4, sound: 'slam' }); }

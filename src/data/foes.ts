@@ -1,3 +1,4 @@
+import { TALE_FOES } from './tale-foes.ts';
 import type { LookDef } from '../render/model.ts';
 
 export type Shape = 'arc' | 'circle' | 'line' | 'ring' | 'none';
@@ -20,6 +21,7 @@ const SK = { scale: 0.86, head: 0.8, rough: 0.7, metal: 0.05 };
 const base = { idle: 'Idle_Combat', walk: 'Walking_D_Skeletons', run: 'Running_A', die: ['Death_A', 'Death_B'], height: 2 };
 
 export const FOES: Record<string, FoeDef> = {
+  ...TALE_FOES,
   minion: { ...base, id: 'minion', name: 'Squelette', look: { char: 'Skeleton_Minion', ...SK, right: 'Skeleton_Blade' }, hp: 42, speed: 3.9, r: 0.5, xp: 9, gold: [2, 6], poise: 14,
     atk: [{ id: 'taille', anim: '1H_Melee_Attack_Slice_Diagonal', wind: 0.55, rec: 0.55, cd: 1.2, dmg: 11, max: 2.1, shape: 'arc', r: 2.3, ang: 1.7, lunge: 1.2, melee: true, parry: true },
       { id: 'saut', anim: '1H_Melee_Attack_Jump_Chop', wind: 0.75, rec: 0.8, cd: 5, dmg: 16, min: 2.8, max: 5.2, shape: 'circle', at: 'target', r: 1.5, leap: true, melee: true, parry: true }] },

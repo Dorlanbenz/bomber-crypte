@@ -1,13 +1,6 @@
-// Rejoue un étage avec un présage et décrit l'endroit où le robot reste coincé. Usage : node scripts/coince.mjs héros diff graine étage(0-4) présage capture.jpg
-import P from 'puppeteer-core';
-const [hero, d, s, t, omen, out] = process.argv.slice(2);
-const b = await P.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--mute-audio'], defaultViewport: { width: 960, height: 600 } });
-const p = await b.newPage(); p.on('pageerror', e => console.log('ERREUR', e.message)); await p.goto(`http://localhost:5199/?t=${t}&h=${hero}&d=${d}&s=${s}&q=bas&bot`); await p.waitForFunction('window.ready', { timeout: 40000 });
-await p.evaluate(o => { const g = window.game; g.run.omen = o; g.run.lvl = 14; void g.level(); }, omen); await new Promise(r => setTimeout(r, 4000)); await p.waitForFunction("['play','cine'].includes(window.game.state)", { timeout: 40000 });
-for (let k = 0; k < 8; k++) {
-  const r = await p.evaluate(() => { const g = window.game; g.god = true; const old = g.eng.render; g.eng.render = () => {}; if (g.state === 'cine') window.step(230); g.bot.log.length = 0; const t = performance.now(); let n = 0; for (; n < 9000 && performance.now() - t < 20000; n++) { window.step(1); if (g.bot.log.length > 6 || g.state === 'end' || g.state === 'win') break; } g.eng.render = old;
-    const h = g.hero, w = g.d.w, c = g.grid.idx(h.x, h.z), rows = []; const cy = Math.floor(c / w), cx = c % w; for (let y = cy - 6; y <= cy + 6; y++) { let l = ''; for (let x = cx - 9; x <= cx + 9; x++) l += y === cy && x === cx ? '@' : g.d.tiles[y * w + x] === undefined ? ' ' : '#.%~OB'[g.d.tiles[y * w + x]]; rows.push(l); }
-    const goal = g.bot.goal, F = g.grid.field(h.x, h.z); return { state: g.state, n, log: g.bot.log.slice(-2), pos: [h.x, h.z, h.st], goal: [goal % w, Math.floor(goal / w), F[goal]], here: [cx, cy], salle: g.d.rooms[g.d.roomAt[c]]?.kind, manque: g.d.rooms.filter(o => !g.world.seen[(o.y + (o.h >> 1)) * w + o.x + (o.w >> 1)]).map(o => o.kind), key: g.key, near: g.things.near?.kind, objets: g.things.list.filter(q => Math.hypot(q.x - h.x, q.z - h.z) < 5).map(q => [q.kind, +q.x.toFixed(1), +q.z.toFixed(1), !!q.used]), foes: g.foes.filter(f => !f.gone).length, rows }; });
-  if (r.log.length > 1 || k === 7 || r.state === 'end') { const { rows, ...o } = r; console.log(JSON.stringify(o)); console.log(rows.join('\n')); if (out) { await p.evaluate(() => window.step(2)); await p.screenshot({ path: out, type: 'jpeg' }); } if (r.state !== 'play' || k > 5) break; }
-}
+// Peut-on rejoindre le portail depuis l'entrée, à pied ? node scripts/coince.mjs "requête" [graines]
+import puppeteer from 'puppeteer-core'; const [q, n = '8'] = process.argv.slice(2);
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--force_high_performance_gpu', '--use-angle=d3d11', '--mute-audio'], defaultViewport: { width: 640, height: 360 } });
+const p = await b.newPage(); for (let s = 1; s <= +n; s++) { await p.goto(`http://localhost:5199/?${q}&s=${s * 37}`); await p.waitForFunction('window.ready', { timeout: 60000 });
+  console.log(s * 37, await p.evaluate(() => { const g = window.game, G = g.grid, w = g.d.w, h = g.hero, F = G.field(h.x, h.z), at = t => { const c = G.idx(t.x, t.z); return Math.max(...[0, 1, -1, w, -w].map(o => F[c + o])); }; return JSON.stringify({ cle: g.key, portail: g.things.portal && at(g.things.portal), ouvrables: g.things.list.filter(t => /portal|chest|npc/.test(t.kind)).map(t => t.kind + at(t)).join(' '), animal: g.run.pet, garde: g.foes.filter(f => f.boss).length }); })); }
 await b.close();

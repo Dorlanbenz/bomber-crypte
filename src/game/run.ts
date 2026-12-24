@@ -1,3 +1,4 @@
+import type { Story } from '../story/save.ts';
 import { type Mods, addMods, BLESSINGS, HEROES, PASSIVES, RELICS, SKILLS, starter, ZERO, type HeroId, type Stats, type Weapon } from '../data/items.ts';
 import { LEVELS } from '../data/levels.ts';
 import { meta, UPGRADES } from '../data/meta.ts';
@@ -13,8 +14,10 @@ export const DIFFS = [
 export interface RunStats { time: number; kills: number; parries: number; perfects: number; chests: number; secrets: number; deaths: number; dealt: number; taken: number; gold: number; bestCombo: number; bombs: number; }
 /** Tout ce qui survit d'un niveau à l'autre. C'est aussi le contenu de la sauvegarde. */
 export interface Run {
+  /** Présent seulement dans l'histoire. */
+  edge?: number; pow?: number; story?: Story;
   v: 1; hero: HeroId; diff: Diff; level: number; seed: number; xp: number; lvl: number; pts: number; skills: Record<string, number>; passives: Record<string, number>;
-  weapons: [Weapon, Weapon | null]; cur: 0 | 1; omen?: string; relics: string[]; bless: number[]; hp: number; mp: number; gold: number; pots: [number, number]; bombs: number; stats: RunStats;
+  weapons: [Weapon, Weapon | null]; cur: 0 | 1; omen?: string; /** Objets de poche, trois au plus. */ sac?: string[]; relics: string[]; bless: number[]; hp: number; mp: number; gold: number; pots: [number, number]; bombs: number; stats: RunStats;
   oaths?: string[]; loop?: number; fury?: number; daily?: string; bombKind?: string; bombsKnown?: string[]; souls?: number; rival?: boolean; met?: string[]; quiz?: number[]; duel?: number; wick?: number; risen?: number; zero?: boolean; arena?: { round: number; wins: number[]; duo?: boolean }; pet?: { id: string; lvl: number }; pacts?: { n: string; d: string; m: Mods }[];
 }
 export const POT_MAX = 5;
@@ -22,7 +25,7 @@ export const POT_MAX = 5;
 export const WICKS = 5;
 
 /** Puissance des ennemis : monte à chaque étage, puis à chaque nouvelle descente. */
-export const powerOf = (r: Run): number => LEVELS[r.level].power * Math.pow(3.3, r.loop ?? 0);
+export const powerOf = (r: Run): number => (r.pow ?? LEVELS[r.level].power) * Math.pow(3.3, r.loop ?? 0);
 export function newRun(hero: HeroId, diff: Diff, seed: number, x: { oaths?: string[]; daily?: string } = {}): Run {
   const s = SKILLS[hero]; const r: Run = { v: 1, hero, diff, level: 0, seed, xp: 0, lvl: 1, pts: 0, skills: { [s[0].id]: 1, [s[1].id]: 1, [s[2].id]: 0, [s[3].id]: 0 }, passives: {}, weapons: [starter(hero), null], cur: 0, relics: [], bless: [], hp: 1, mp: 1, gold: 0, pots: [2, 1], bombs: 9, stats: { time: 0, kills: 0, parries: 0, perfects: 0, chests: 0, secrets: 0, deaths: 0, dealt: 0, taken: 0, gold: 0, bestCombo: 0, bombs: 0 } };
   Object.assign(r, x); if (!r.daily) { const u = meta().ups; r.gold = 45 * (u.bourse ?? 0); r.pots[0] += u.fioles ?? 0; if (u.arsenal) { const w = r.weapons[0]; w.rarity = Math.min(2, u.arsenal) as typeof w.rarity; w.up = u.arsenal; } }
@@ -53,12 +56,12 @@ export function rankSkill(r: Run, id: string): boolean { if (!canRankSkill(r, id
 export function rankPassive(r: Run, id: string): boolean { const p = PASSIVES.find(x => x.id === id), k = r.passives[id] ?? 0; if (!p || r.pts < 1 || k >= p.max) return false; r.passives[id] = k + 1; r.pts--; return true; }
 
 const KEY = 'bomber-crypte.run', OPT = 'bomber-crypte.opt', BEST = 'bomber-crypte.best';
-export function saveRun(r: Run): void { try { localStorage.setItem(KEY, JSON.stringify(r)); } catch { /* stockage indisponible */ } }
+export function saveRun(r: Run): void { try { localStorage.setItem(r.story ? 'bomber-crypte.story' : KEY, JSON.stringify(r)); } catch { /* stockage indisponible */ } }
 export function loadRun(): Run | null { try { const r = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Run | null; return r && r.v === 1 && HEROES[r.hero] && r.level >= 0 && r.level < 5 ? r : null; } catch { return null; } }
 export function clearRun(): void { try { localStorage.removeItem(KEY); } catch { /* rien */ } }
 
-export interface Options { vol: number; music: number; quality: 'auto' | 'bas' | 'moyen' | 'haut'; shake: boolean; numbers: boolean; seen: boolean; look?: string; }
-export function loadOpt(): Options { const d: Options = { vol: 0.8, music: 0.55, quality: 'auto', shake: true, numbers: true, seen: false }; try { return { ...d, ...JSON.parse(localStorage.getItem(OPT) ?? '{}') }; } catch { return d; } }
+export interface Options { vol: number; music: number; quality: 'auto' | 'bas' | 'moyen' | 'haut'; shake: boolean; flash: boolean; numbers: boolean; seen: boolean; look?: string; }
+export function loadOpt(): Options { const d: Options = { vol: 0.8, music: 0.55, quality: 'auto', shake: true, flash: true, numbers: true, seen: false }; try { return { ...d, ...JSON.parse(localStorage.getItem(OPT) ?? '{}') }; } catch { return d; } }
 export function saveOpt(o: Options): void { try { localStorage.setItem(OPT, JSON.stringify(o)); } catch { /* rien */ } }
 export interface Best { hero: HeroId; diff: Diff; time: number; kills: number; lvl: number; date: string; }
 export function loadBest(): Best[] { try { return JSON.parse(localStorage.getItem(BEST) ?? '[]') as Best[]; } catch { return []; } }

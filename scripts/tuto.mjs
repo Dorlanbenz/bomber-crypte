@@ -4,7 +4,7 @@ const [hi = '1', shot] = process.argv.slice(2);
 const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--mute-audio'], defaultViewport: { width: 1600, height: 900 } });
 const p = await b.newPage(); await p.evaluateOnNewDocument(() => { window.WebSocket = class extends EventTarget { send() {} close() {} }; }); p.on('pageerror', e => console.log('ERREUR', (e.stack ?? e.message).slice(0, 500)));
 await p.goto('http://localhost:5199/'); await p.waitForFunction('window.ready', { timeout: 60000 });
-await p.click('[data-a=new]'); await p.click(`.pickh [data-i="${hi}"]`); await p.click('.go'); if (shot) await p.screenshot({ path: shot + '_choix.jpg', type: 'jpeg', quality: 80 }); await p.click('[data-a=t]');
+await p.click('[data-a=learn]'); await p.click('[data-a=tuto]'); if (shot) await p.screenshot({ path: shot + '_choix.jpg', type: 'jpeg', quality: 80 });
 await p.waitForFunction('window.game.tuto', { timeout: 40000 });
 await p.evaluate(() => {
   const g = window.game, F = Object.getPrototypeOf(g).frame, render = g.eng.render; g.frame = () => {}; g.input.bot = { x: 0, y: 0, aim: null, held: new Set() };

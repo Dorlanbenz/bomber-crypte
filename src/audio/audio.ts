@@ -1,4 +1,7 @@
-/** Tout le son est fabriqué en direct : aucun fichier audio dans le jeu. */
+import { Music, type Scene, type TrackId } from './music.ts';
+import { TOUCH } from '../ui/touch.ts';
+
+/** Les bruitages sont fabriqués en direct. La musique vient de `music.ts` ; la partition d'ici sert de secours si une piste manque. */
 export interface Tune { root: number; scale: number[]; tempo: number; }
 
 const FALL: Tune = { root: 98, scale: [0, 2, 3, 5, 7, 8, 10], tempo: 64 };
@@ -6,7 +9,7 @@ const FALL: Tune = { root: 98, scale: [0, 2, 3, 5, 7, 8, 10], tempo: 64 };
 export class Sound {
   ctx: AudioContext | null = null;
   private master!: GainNode; private sfx!: GainNode; private mus!: GainNode; private rev!: ConvolverNode; private noise!: AudioBuffer;
-  vol = 0.8; volMusic = 0.55;
+  vol = 0.8; volMusic = 0.55; music: Music | null = null; private scene: Scene | null = null; private forced: TrackId | null = null;
   private tune: Tune = FALL; private step = 0; private nextT = 0; private timer = 0; private heat = 0; private boss = false; private chord = 0; private motif: number[] = [];
   private last = new Map<string, number>(); private muted = false;
 
@@ -21,11 +24,15 @@ export class Sound {
     // Réverbération de cave : bruit qui s'éteint
     const L = Math.floor(c.sampleRate * 2.6), ir = c.createBuffer(2, L, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const a = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < L; i++) { const k = i / L; lp += ((Math.random() * 2 - 1) - lp) * (0.5 - 0.42 * k); a[i] = lp * Math.pow(1 - k, 3.2); } }
     this.rev = c.createConvolver(); this.rev.buffer = ir; const rg = c.createGain(); rg.gain.value = 0.9; this.rev.connect(rg); rg.connect(this.master);
+    const tr = c.createGain(); tr.gain.value = 1.35; tr.connect(this.mus); this.music = new Music(c, tr, TOUCH); this.music.setScene(this.scene); this.music.force(this.forced);
     this.apply(); this.nextT = c.currentTime + 0.2; this.timer = window.setInterval(() => this.sched(), 60);
   }
   apply(): void { if (!this.ctx) return; const t = this.ctx.currentTime; this.sfx.gain.setTargetAtTime(this.vol, t, 0.05); this.mus.gain.setTargetAtTime(this.volMusic * 0.6, t, 0.2); this.master.gain.setTargetAtTime(this.muted ? 0 : 0.85, t, 0.05); }
   mute(m: boolean): void { this.muted = m; this.apply(); }
   setTune(t: Tune): void { this.tune = t; this.step = 0; this.motif = Array.from({ length: 8 }, () => Math.floor(Math.random() * 7)); }
+  /** Pistes du lieu ; mémorisé si le son n'a pas encore démarré. */
+  setScene(s: Scene): void { this.scene = s; this.music?.setScene(s); }
+  force(id: TrackId | null): void { this.forced = id; this.music?.force(id); }
   /** 0 = calme, 1 = combat. */
   setHeat(h: number, boss: boolean): void { this.heat += (h - this.heat) * 0.05; this.boss = boss; }
 
@@ -86,6 +93,7 @@ export class Sound {
       case 'splat': N('lowpass', 900, 160, 2, 0.16, 0.7); O('sine', 260, 70, 0.16, 0.4); O('sine', 420, 150, 0.09, 0.16, 0.05); break;
       case 'step': N('lowpass', 480, 180, 1, 0.055, 0.14); break;
       case 'ui': O('triangle', 660, 700, 0.06, 0.14); break;
+      case 'voice': O('triangle', 210, 185, 0.055, 0.16); O('square', 420, 380, 0.035, 0.025); break;
       case 'click': O('triangle', 440, 660, 0.09, 0.2); N('highpass', 2600, 3000, 1, 0.025, 0.12); break;
       case 'no': O('square', 180, 140, 0.13, 0.1); break;
       case 'buy': O('square', 1319, 1319, 0.06, 0.06); O('square', 1760, 1760, 0.2, 0.06, 0.07, 0.3); N('highpass', 4200, 5000, 2, 0.1, 0.18); break;
@@ -97,7 +105,7 @@ export class Sound {
 
   /** Partition infinie : nappe, basse, thème, et percussions qui montent avec le danger. */
   private sched(): void {
-    const c = this.ctx!; if (c.state !== 'running') return; if (this.nextT < c.currentTime) this.nextT = c.currentTime + 0.05;
+    const c = this.ctx!; if (c.state !== 'running') return; this.music?.tick(0.06, this.heat, this.boss); if (this.nextT < c.currentTime) this.nextT = c.currentTime + 0.05; if (this.music?.live) return;
     while (this.nextT < c.currentTime + 0.18) {
       const tempo = this.tune.tempo * (1 + this.heat * 0.45 + (this.boss ? 0.16 : 0)), dt = 60 / tempo / 4, t = this.nextT, s = this.step, M = this.mus, H = this.heat;
       const bar = Math.floor(s / 16);

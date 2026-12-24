@@ -1,0 +1,4 @@
+// Ennemis présents au départ dans chaque zone (les contrats de chasse en demandent 12 au plus)
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--mute-audio'], defaultViewport: { width: 320, height: 180 } }); const p = await b.newPage();
+for (const z of ['pre', 'caves', 'bois', 'catacombes', 'forges', 'biblio', 'landes', 'trone']) { await p.goto(`http://localhost:5199/?hist=22&lvl=14&zone=${z}&contrat=chasse&q=bas`); await p.waitForFunction('window.ready', { timeout: 30000 }).catch(() => 0); console.log(z, JSON.stringify(await p.evaluate(() => ({ foes: window.game.foes.length, salles: window.game.d.rooms.filter(r => ['combat', 'arena', 'guardian'].includes(r.kind)).length })))); } await b.close();

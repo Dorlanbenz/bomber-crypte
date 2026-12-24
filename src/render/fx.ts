@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { U } from './assets.ts';
+import { impactMat } from './impact.ts';
 import { NOISE } from './world.ts';
 import type { Engine } from './engine.ts';
 
@@ -222,6 +223,6 @@ export function portalMat(color: number): THREE.ShaderMaterial {
 /** Un exemplaire caché de chaque effet : préparés au chargement, ils ne figent plus l'image à leur première apparition. */
 export function samples(): THREE.Group {
   const g = new THREE.Group(); g.visible = false; const basic = (side: THREE.Side) => new THREE.MeshBasicMaterial({ transparent: true, side });
-  for (const m of [teleMat(), slashMat(), ringMat(), ballMat(), scorchMat(), beamMat(), pillarMat(), trailMat(), orbMat(), portalMat(0xffffff), basic(THREE.FrontSide), basic(THREE.DoubleSide), new THREE.MeshStandardMaterial({ color: 0xffffff })]) g.add(new THREE.Mesh(FLAT, m));
+  for (const m of [teleMat(), slashMat(), ringMat(), ballMat(), scorchMat(), beamMat(), pillarMat(), trailMat(), orbMat(), impactMat(), portalMat(0xffffff), basic(THREE.FrontSide), basic(THREE.DoubleSide), new THREE.MeshStandardMaterial({ color: 0xffffff })]) g.add(new THREE.Mesh(FLAT, m));
   return g;
 }

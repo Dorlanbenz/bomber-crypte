@@ -1,6 +1,6 @@
 /** Prisonnier libéré : il suit le héros, combat à ses côtés et ne peut pas mourir. */
 import { HEROES, type HeroId } from '../data/items.ts';
-import { Model } from '../render/model.ts';
+import { Model, type LookDef } from '../render/model.ts';
 import type { Foe } from './foe.ts';
 import type { Game } from './game.ts';
 import { mid } from './phys.ts';
@@ -13,17 +13,17 @@ const GEAR: Record<HeroId, { right: string; left?: string; range: number; cd: nu
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Ally {
-  g: Game; id: HeroId; x: number; z: number; rot = 0; m: Model; bomber: boolean; private bombT = 3; private cd = 0.6; private vx = 0; private vz = 0;
-  constructor(g: Game, id: HeroId, x: number, z: number, rival = false) {
+  g: Game; id: HeroId; x: number; z: number; rot = 0; m: Model; bomber: boolean; tag = ''; power = 0.55; private bombT = 3; private cd = 0.6; private vx = 0; private vz = 0;
+  constructor(g: Game, id: HeroId, x: number, z: number, rival = false, look?: LookDef) {
     this.bomber = rival; this.g = g; this.id = id; this.x = x; this.z = z; const h = HEROES[id], q = GEAR[id];
-    this.m = new Model({ char: h.char, scale: 0.8, head: 0.74, hide: h.hide ? new RegExp(h.hide) : undefined, right: q.right, left: rival ? 'smokebomb' : q.left, tint: rival ? 0x6a4a78 : undefined }); this.m.root.position.set(x, 0, z); g.eng.scene.add(this.m.root); this.m.base(q.idle);
+    this.m = new Model(look ?? { char: h.char, scale: 0.8, head: 0.74, hide: h.hide ? new RegExp(h.hide) : undefined, right: q.right, left: rival ? 'smokebomb' : q.left, tint: rival ? 0x6a4a78 : undefined }); this.m.root.position.set(x, 0, z); g.eng.scene.add(this.m.root); this.m.base(q.idle);
   }
   private target(): Foe | null {
     const g = this.g; let best: Foe | null = null, d = 9;
     for (const f of g.foes) { if (f.gone || f.st === 'sleep' || f.st === 'idle' || f.st === 'patrol' || Math.hypot(f.x - g.hero.x, f.z - g.hero.z) > 11) continue; const l = Math.hypot(f.x - this.x, f.z - this.z); if (l < d && g.grid.clear(this.x, this.z, f.x, f.z)) { d = l; best = f; } } return best;
   }
   private strike(f: Foe): void {
-    const g = this.g, q = GEAR[this.id], dmg = g.dmg(1) * 0.55; this.cd = q.cd; const a = Math.atan2(f.x - this.x, f.z - this.z); this.rot = a;
+    const g = this.g, q = GEAR[this.id], dmg = g.dmg(1) * this.power; this.cd = q.cd; const a = Math.atan2(f.x - this.x, f.z - this.z); this.rot = a;
     if (this.bomber && this.bombT <= 0) { this.bombT = 6; this.m.act('Throw', { upper: true, speed: 1.2 }); const { x, z } = f; g.combat.lob(g.bombMesh(), this.x, this.z, x, z, 2.6, 0.55, () => g.combat.bomb(x, z, 2, g.dmg(1) * 1.6, false, 0.9)); return; }
     const wait = this.m.act(q.anim, { upper: this.id !== 'chevalier', speed: 1.3 }) * 0.32;
     g.combat.after(Math.min(0.4, wait), () => {

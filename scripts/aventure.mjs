@@ -1,0 +1,35 @@
+// Toute l'histoire depuis le vrai menu, jouée par le robot : node scripts/aventure.mjs journal.txt [choix] [minutes max] [tel]
+// COUPE=1 : ferme et rouvre le jeu deux fois par étape (pendant la scène, puis en pleine mission) et compare la partie retrouvée.
+// Après trois morts à la même étape, le héros devient invincible pour la passer (noté « aide » dans le journal).
+import puppeteer from 'puppeteer-core'; import { writeFileSync, appendFileSync } from 'node:fs';
+const [out, choix = '0', max = '9', tel] = process.argv.slice(2), pick = +choix; writeFileSync(out, ''); const log = s => { appendFileSync(out, s + '\n'); console.log(s); };
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, protocolTimeout: 240000, args: ['--force_high_performance_gpu', '--enable-gpu', '--use-angle=d3d11', '--mute-audio'], defaultViewport: tel ? { width: 844, height: 390, isMobile: true, hasTouch: true } : { width: 1280, height: 720 } });
+const p = await b.newPage(), errs = new Map(); p.on('pageerror', e => errs.set(e.stack.slice(0, 500), (errs.get(e.stack.slice(0, 500)) ?? 0) + 1)); p.on('console', m => { if (m.type() === 'error') { const t = m.text().slice(0, 200); errs.set(t, (errs.get(t) ?? 0) + 1); } });
+await p.goto('http://localhost:5199/?robot' + (tel ? '&touch' : '')); await p.waitForFunction('window.ready', { timeout: 90000 }); await p.evaluate(() => document.querySelector('[data-a=tale]').click());
+const coupes = new Map();
+let force = 0, step = -1, sim = 0, t0 = 0, morts = 0, aide = -1, calme = 0, was = ''; const start = Date.now();
+while (Date.now() - start < max * 60000) {
+  const r = await p.evaluate(({ pick, god, presse }) => { const g = window.game, T = g.tale; if (presse && T && !T.leave0) { T.leave0 = T.leave; T.leave = function () { window.carte = !!this.village; return this.leave0(); }; } if (!T?.dir.on) window.carte = false; if (g.state === 'load' || !g.run) return { load: 1 }; const er = g.eng.render; try {
+      if (T?.dir.on) { let k = 0; for (; k < 60 && T.dir.on; k++) { if (presse && !window.carte) T.dir.skip(); const talk = T.dir.talk, bs = document.querySelectorAll('.topts button'); if (bs.length) bs[/^\s*★/.test(bs[0].textContent) ? 0 : Math.min(pick, bs.length - 1)].click(); else if (talk?.live) { talk.show?.(); talk.push(); } g.eng.render = () => {}; window.step(4); } g.eng.render = er; return { n: k * 4, scene: 1, or: g.run.gold, step: g.run.story?.step, zone: g.run.story?.zone, niv: g.run.lvl }; }
+      g.eng.render = () => {}; let k = 0; const most = T?.village ? 20 : 240; for (; k < most && g.state !== 'load' && g.state !== 'dead' && !g.tale?.dir.on; k++) { if (god) { g.hero.inv = 9; g.run.hp = g.sheet.maxHp; } window.step(1); } g.eng.render = er; window.step(1);
+      while (g.run.pts > 0 && g.state === 'play') { const q = g.run.pts; g.ui.autoSpend(); if (g.run.pts === q) break; }
+      if (g.state === 'play' && T && !T.dir.on && !T.leaving && T.village) { const n = T.main && T.step.talk && g.things.list.find(x => x.kind === 'npc' && x.data === T.step.talk); if (n) { g.hero.place(n.x + 1.3, n.z + 0.9, 0); T.use(n); } else if (!T.main) T.leave(); }
+      // Zone libre ou détour : le robot ne sait pas rentrer tout seul.
+      if (g.state === 'play' && T && !T.village && !T.main && !T.dir.on && !T.leaving && g.levelT > 90) T.home();
+      return { n: k, etat: g.state, step: g.run.story?.step, zone: g.run.story?.zone, id: g.tale?.step?.id, niv: g.run.lvl, or: g.run.gold, hp: Math.round(g.run.hp), max: Math.round(g.sheet.maxHp), foes: g.foes.filter(f => !f.gone).length, boss: g.boss ? `${g.boss.def.id} ${Math.round(g.boss.hp)}/${Math.round(g.boss.max)}` : '', pos: [Math.round(g.hero.x), Math.round(g.hero.z)], panel: document.querySelector('.panel')?.className ?? '', rang: g.run.story?.rep }; } catch (e) { g.eng.render = er; return { err: e.stack.slice(0, 700) }; } }, { pick, god: aide === step, presse: !!process.env.PRESSE });
+  if (r.err) { log('ERREUR ' + r.err); break; } if (r.load || r.etat === 'end') { await new Promise(q => setTimeout(q, 150)); continue; } sim += r.n / 60;
+  if (r.step !== step) { log(`${String(step).padStart(2)} -> ${r.step} ${r.zone} | ${Math.round(sim - t0)} s de jeu, niveau ${r.niv}${morts ? `, ${morts} mort(s)` : ''}${aide === step && step >= 0 ? ', aide' : ''}`); step = r.step; t0 = sim; morts = 0; calme = 0; }
+  if (step === 22 && sim - t0 > 25) { log('   arrivé après la fin'); break; } if (process.env.COUPE) {
+    const c = coupes.get(step) ?? 0; if (c === 0 && r.scene || c < 2 && !r.scene && r.etat === 'play' && sim - t0 > 14) {
+      coupes.set(step, c + 1); const av = await p.evaluate(() => { const R = window.game.run; return { niv: R.lvl, or: R.gold, due: Math.round(R.story.due ?? 0) }; }); await p.reload(); await p.waitForFunction('window.ready', { timeout: 90000 }); const btn = await p.evaluate(() => { const x = document.querySelector('[data-a=tale]'); x?.click(); return x?.innerText.replace(/\n/g, ' : '); });
+      await p.waitForFunction(() => window.game.run && window.game.state !== 'load' && window.game.state !== 'title', { timeout: 60000 }).catch(() => log('   JAMAIS REPARTI')); const q = await p.evaluate(() => { const R = window.game.run; return { step: R?.story?.step, zone: R?.story?.zone, niv: R?.lvl, or: R?.gold, etat: window.game.state }; });
+      log(`   coupure ${c + 1} (${r.scene ? 'scène' : 'mission'}) ${r.zone} ${JSON.stringify(av)} -> ${JSON.stringify(q)} « ${btn} »${q.step !== step || q.niv < av.niv || q.or < av.or ? '  !!' : ''}`); if (!r.scene) t0 = sim - 14.1; continue;
+    }
+  }
+  if (r.scene) continue; const k = JSON.stringify([r.zone, r.foes, r.boss, r.pos, r.etat]); calme = k === was ? calme + 1 : 0; was = k;
+  if (r.etat === 'dead') { morts++; if (morts >= 3) aide = step; log(`   mort ${morts} à ${r.zone}, ${Math.round(sim - t0)} s`); await p.evaluate(() => document.querySelector('.panel [data-a=r]')?.click()); await new Promise(q => setTimeout(q, 200)); }
+  else if (r.panel && r.etat !== 'play') { const a = await p.evaluate(() => { const x = [...document.querySelectorAll('.panel button')]; const c = x.find(y => y.classList.contains('big')) ?? x[0]; c?.click(); return c?.textContent; }); log(`   panneau ${r.panel} : ${a}`); await new Promise(q => setTimeout(q, 200)); if (/title/.test(r.etat)) break; }
+  if (r.etat === 'title') { log('retour au titre'); break; }
+  if (calme === 12 || sim - t0 > 600 && (t0 = sim)) { log('   BLOQUÉ ? ' + JSON.stringify(r)); await p.screenshot({ path: out.replace(/\.txt$/, `-${step}.jpg`), type: 'jpeg', quality: 70 }); if (calme >= 12 || aide === step) { if (r.step === 22) break; await p.evaluate(() => { const T = window.game.tale; T?.next(); T?.home(); }); log('   étape forcée'); calme = 0; if (++force > 6) break; } else aide = step; }
+}
+log(`FIN étape ${step}, ${Math.round(sim / 60)} min de jeu, ${Math.round((Date.now() - start) / 1000)} s réelles`); for (const [k, n] of errs) log(`${n}× ${k}`); await b.close();

@@ -46,6 +46,7 @@ export class Engine {
   private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   private qScene = new THREE.Scene();
   private qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  anime = { lines: { value: 0 }, ink: { value: 0 } };
   private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private final: THREE.ShaderMaterial;
   private acc = 0; private frames = 0; private n = 0; private slowed = false; private top = 1; private calm = 0;
   /** Appelés juste avant le dessin, caméra en place : tri de ce qui est à l'écran. */
@@ -85,7 +86,7 @@ export class Engine {
       void main(){ vec3 s=vec3(0.); s+=texture2D(t,vUv+px*vec2(-1,0)).rgb+texture2D(t,vUv+px*vec2(1,0)).rgb+texture2D(t,vUv+px*vec2(0,1)).rgb+texture2D(t,vUv+px*vec2(0,-1)).rgb;
       s=s*2.+texture2D(t,vUv+px*vec2(-1,-1)).rgb+texture2D(t,vUv+px*vec2(1,1)).rgb+texture2D(t,vUv+px*vec2(-1,1)).rgb+texture2D(t,vUv+px*vec2(1,-1)).rgb; gl_FragColor=vec4(s/12.,1.); }`,
       { t: { value: null }, px: { value: new THREE.Vector2() } }, THREE.AdditiveBlending);
-    this.final = mk(`varying vec2 vUv; uniform sampler2D t,b; uniform float time,exposure,sat,vig,bloom,hurt,slow,fade,bars,lsat,lct; uniform vec3 tint,shadow,llo,lhi;
+    this.final = mk(`varying vec2 vUv; uniform sampler2D t,b; uniform float time,exposure,sat,vig,bloom,hurt,slow,fade,bars,lsat,lct,lines,ink; uniform vec3 tint,shadow,llo,lhi;
       vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
       float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
       void main(){ vec2 q=vUv-.5; float r=dot(q,q);
@@ -100,9 +101,11 @@ export class Engine {
         float v=smoothstep(.95,.2,r*vig*2.); c*=mix(.28,1.,v);
         c=mix(c,vec3(.55,.03,.02)*(.4+l),hurt*smoothstep(.06,.5,r));
         c+=(h(vUv*913.+fract(time))-.5)*.028;
+        if(lines>.01){ vec2 e=q*vec2(1.5,1.); float d=length(e),an=atan(e.y,e.x)*26.,st=floor(time*24.); float n=h(vec2(floor(an),st)),k=abs(fract(an)-.5)*2.; float s=step(.62,n)*smoothstep(1.,.2,k/(.25+d))*smoothstep(.42+n*.22,.95,d+lines*.16); c=mix(c,vec3(1.,.97,.9),clamp(s*lines,0.,1.)*.75); }
+        if(ink>.5){ float g=smoothstep(.2,.3,l*exposure+.12*(h(vUv*40.)-.5)); c=mix(vec3(.03,.02,.05),vec3(1.,.95,.86),1.-g); c=mix(c,vec3(.92,.16,.06),step(.62,l*exposure)); }
         c*=1.-fade; if(abs(q.y)>.5-bars*.11) c=vec3(0.);
         gl_FragColor=vec4(c,1.); }`,
-      { t: { value: null }, b: { value: null }, time: U.uTime, exposure: { value: 1 }, sat: { value: 1 }, vig: { value: 1 }, bloom: { value: 0.12 }, hurt: { value: 0 }, slow: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, lsat: { value: 1 }, lct: { value: 0 }, llo: { value: new THREE.Vector3(1, 1, 1) }, lhi: { value: new THREE.Vector3(1, 1, 1) }, tint: { value: new THREE.Color() }, shadow: { value: new THREE.Color() } });
+      { t: { value: null }, b: { value: null }, time: U.uTime, exposure: { value: 1 }, sat: { value: 1 }, vig: { value: 1 }, bloom: { value: 0.12 }, hurt: { value: 0 }, slow: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, lsat: { value: 1 }, lct: { value: 0 }, lines: this.anime.lines, ink: this.anime.ink, llo: { value: new THREE.Vector3(1, 1, 1) }, lhi: { value: new THREE.Vector3(1, 1, 1) }, tint: { value: new THREE.Color() }, shadow: { value: new THREE.Color() } });
     this.qScene.add(this.quad); this.quad.frustumCulled = false;
     this.setQuality('moyen');
     addEventListener('resize', () => this.resize());

@@ -1,5 +1,5 @@
-export type Act = 'attack' | 'guard' | 'dodge' | 'q' | 'e' | 'r' | 'v' | 'use' | 'bomb' | 'hp' | 'mp' | 'swap' | 'skills' | 'inv' | 'map' | 'pause' | 'kind' | 'fury';
-const KEYS: Record<string, Act> = { Space: 'dodge', KeyQ: 'q', KeyE: 'e', KeyR: 'r', KeyV: 'v', KeyF: 'use', KeyB: 'bomb', KeyC: 'bomb', KeyG: 'kind', KeyZ: 'fury', KeyH: 'fury', Digit1: 'hp', Digit2: 'mp', Numpad1: 'hp', Numpad2: 'mp', KeyX: 'swap', Tab: 'swap', KeyT: 'skills', KeyI: 'inv', KeyM: 'map', Semicolon: 'map', Escape: 'pause', KeyP: 'pause' };
+export type Act = 'attack' | 'guard' | 'dodge' | 'q' | 'e' | 'r' | 'v' | 'use' | 'bomb' | 'hp' | 'mp' | 'swap' | 'skills' | 'inv' | 'map' | 'pause' | 'kind' | 'fury' | 'spark' | 'tool';
+const KEYS: Record<string, Act> = { Space: 'dodge', KeyQ: 'q', KeyE: 'e', KeyR: 'r', KeyV: 'v', KeyF: 'use', KeyB: 'bomb', KeyC: 'bomb', KeyG: 'kind', KeyZ: 'fury', KeyH: 'fury', Digit3: 'spark', Numpad3: 'spark', KeyY: 'spark', Digit4: 'tool', Numpad4: 'tool', KeyU: 'tool', Digit1: 'hp', Digit2: 'mp', Numpad1: 'hp', Numpad2: 'mp', KeyX: 'swap', Tab: 'swap', KeyT: 'skills', KeyI: 'inv', KeyM: 'map', Semicolon: 'map', Escape: 'pause', KeyP: 'pause' };
 // Manette (disposition standard) : X attaque, LB garde, A esquive, B bombe, Y interagir, gâchettes et RB compétences.
 const PAD: [number, Act][] = [[0, 'dodge'], [1, 'bomb'], [2, 'attack'], [3, 'use'], [4, 'guard'], [5, 'q'], [6, 'e'], [7, 'r'], [11, 'v'], [10, 'kind'], [8, 'inv'], [9, 'pause'], [12, 'hp'], [13, 'mp'], [14, 'swap'], [15, 'skills']];
 
@@ -37,7 +37,7 @@ export class Input {
     this.aimPad = null; const p = navigator.getGamepads?.().find(g => g && g.connected && g.mapping === 'standard');
     if (p && !this.duo) {
       const dz = (v: number) => (Math.abs(v) < 0.22 ? 0 : v); const lx = dz(p.axes[0]), ly = dz(p.axes[1]), rx = dz(p.axes[2]), ry = dz(p.axes[3]); if (lx || ly) { x = lx; y = -ly; this.usingPad = true; } if (rx || ry) { this.aimPad = { x: rx, y: -ry }; this.usingPad = true; }
-      for (const [i, a] of PAD) { const d = !!p.buttons[i]?.pressed; if (d && !this.padHeld.has(a)) { this.edge.set(i === 5 && p.buttons[4]?.pressed ? 'fury' : a, performance.now()); this.usingPad = true; this.padHeld.add(a); } else if (!d) this.padHeld.delete(a); }
+      for (const [i, a] of PAD) { const d = !!p.buttons[i]?.pressed; if (d && !this.padHeld.has(a)) { this.edge.set(i === 5 && p.buttons[4]?.pressed ? 'fury' : i === 2 && p.buttons[4]?.pressed ? 'spark' : i === 3 && p.buttons[4]?.pressed ? 'tool' : a, performance.now()); this.usingPad = true; this.padHeld.add(a); } else if (!d) this.padHeld.delete(a); }
     }
     if (this.tactile) { this.usingPad = true; if (this.touch.x || this.touch.y) { x = this.touch.x; y = this.touch.y; } }
     if (this.bot) { x = this.bot.x; y = this.bot.y; } const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } this.move.x = x; this.move.y = y;

@@ -1,0 +1,8 @@
+// Joue la scène de fin (ou d'avant) d'une étape : node scripts/scene.mjs dossier étape before|end [tel] [images]
+import fs from 'fs'; import puppeteer from 'puppeteer-core';
+const [dir, et, quoi = 'end', tel = '', n = '9'] = process.argv.slice(2); fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) fs.unlinkSync(dir + '/' + f); const T = tel === 'tel';
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--mute-audio', '--use-angle=d3d11'], defaultViewport: T ? { width: 844, height: 390, isMobile: true, hasTouch: true } : { width: 1280, height: 720 } }); const p = await b.newPage(); p.on('pageerror', e => console.log('ERREUR', e.message.slice(0, 200)));
+await p.goto(`http://localhost:5199/?hist=${et}&lvl=14&riche${T ? '&touch&q=bas' : ''}`); await p.waitForFunction('window.ready', { timeout: 60000 });
+await p.evaluate(q => { const g = window.game, t = g.tale; for (let i = 0; i < 30; i++) { window.step(6); t.dir.skip(); } window.step(60); const s = t.step[q]; t.dir.play(s(t.dir, t)); }, quoi);
+let k = 0; for (let i = 0; i < 260 && k < +n; i++) { const c = await p.evaluate(() => { window.step(18); const e = document.querySelector('.carton'); return e?.classList.contains('vt') && e.classList.contains('on') ? e.textContent : (window.game.tale.dir.talk.push(), ''); }); if (c && c !== globalThis.L) { globalThis.L = c; await new Promise(r => setTimeout(r, 1300)); await p.screenshot({ path: `${dir}/${String(k++).padStart(2, '0')}.jpg`, type: 'jpeg', quality: 80 }); console.log(c); } }
+await b.close();

@@ -6,7 +6,7 @@ const p = await b.newPage(); p.on('console', m => { if (m.type() === 'error' || 
 let i = 0;
 for (const u of urls) {
   await p.goto('http://localhost:5199/' + u); await p.waitForFunction('window.ready', { timeout: 60000 }).catch(() => console.log('pas prêt'));
-  console.log(u, JSON.stringify(await p.evaluate(() => { window.step?.(90); const t = performance.now(); let r; for (let k = 0; k < 15; k++) r = window.step?.(1); return { ...r, moy: (performance.now() - t) / 15 }; })));
+  console.log(u, JSON.stringify(await p.evaluate(() => { window.step?.(20); const t = performance.now(); let r; for (let k = 0; k < 15; k++) r = window.step?.(1); return { ...r, moy: (performance.now() - t) / 15 }; })));
   await p.screenshot({ path: `${out}${i++}.jpg`, type: 'jpeg', quality: 82 });
 }
 await b.close();

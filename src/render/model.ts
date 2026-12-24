@@ -33,7 +33,8 @@ class Spring { x = 0; v = 0; k: number; d: number; constructor(k: number, d: num
 /** Part de chaque animation qui correspond à l'élan, avant le coup. */
 const WIND: Record<string, number> = { Spellcast_Raise: 0.45, Spellcast_Summon: 0.5, Spellcast_Long: 0.45, Spellcasting: 0.3, Throw: 0.4, Taunt: 0.5, '1H_Melee_Attack_Slice_Diagonal': 0.34, '1H_Melee_Attack_Slice_Horizontal': 0.19, '1H_Melee_Attack_Chop': 0.49, '1H_Melee_Attack_Stab': 0.19, '1H_Melee_Attack_Jump_Chop': 0.49, '2H_Melee_Attack_Slice': 0.29, '2H_Melee_Attack_Spinning': 0.3, '2H_Melee_Attack_Chop': 0.39, '2H_Melee_Attack_Spin': 0.24, Dualwield_Melee_Attack_Slice: 0.44, Dualwield_Melee_Attack_Chop: 0.29 };
 
-export interface LookDef { char: string; scale: number; head: number; hide?: RegExp; right?: string; left?: string; tint?: number; rough?: number; metal?: number; leg?: number; }
+import { dyed, type Dye } from './dye.ts';
+export interface LookDef { char: string; scale: number; head: number; hide?: RegExp; right?: string; left?: string; tint?: number; dye?: Dye; rough?: number; metal?: number; leg?: number; }
 
 /** Personnage animé : jambes et buste ont chacun leur piste, pour attaquer en marchant. */
 export class Model implements Actor {
@@ -69,6 +70,7 @@ export class Model implements Actor {
       if (!seen.has(s)) {
         const c = s.clone(); c.roughness = look.rough ?? 0.62; c.metalness = look.metal ?? 0.18; c.envMapIntensity = 1.4;
         if (look.tint !== undefined) c.color.set(look.tint);
+        if (look.dye && c.map) c.map = dyed(c.map, look.dye);
         if (/eye|glow/i.test(m.name) || /glow|eye/i.test(s.name)) { c.emissive.set(0xffffff); c.emissiveIntensity = 1.6; if (c.map) c.emissiveMap = c.map; }
         prep(c, { char: true }, this.u); seen.set(s, c); this.mats.push(c);
       }

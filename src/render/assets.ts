@@ -14,9 +14,10 @@ export const U = {
   uRim: { value: new THREE.Color(0x88aaff) },
   uCut: { value: 1 },
   uSight: { value: 26 },
+  uOut: { value: 0 }, uFar: { value: new THREE.Color(0) },
 };
 
-export interface PrepOpts { cut?: boolean; char?: boolean; sway?: boolean; glow?: number; }
+export interface PrepOpts { cut?: boolean; char?: boolean; sway?: boolean; glow?: number; wind?: number; }
 export interface CharUniforms { uFlash: { value: number }; uDis: { value: number }; uTint: { value: THREE.Color }; uTintK: { value: number }; }
 
 /**
@@ -30,17 +31,22 @@ export function prep<M extends THREE.Material>(mat: M, o: PrepOpts = {}, own?: C
       .replace('#include <common>', `#include <common>
         varying vec3 vWP; varying vec3 vOP; uniform float uTime;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        ${o.sway ? 'transformed.z += sin(uTime*1.3+position.x*1.5+position.y*1.2)*.05*clamp(3.6-position.y,0.,1.5);' : ''}`)
+        ${o.sway ? 'transformed.z += sin(uTime*1.3+position.x*1.5+position.y*1.2)*.05*clamp(3.6-position.y,0.,1.5);' : ''}${o.wind ? `{ vec3 wo=position;
+        #ifdef USE_INSTANCING
+          wo+=instanceMatrix[3].xyz;
+        #endif
+        float wv=sin(uTime*1.6+wo.x*.35+wo.z*.5)+.4*sin(uTime*3.7+wo.x*1.3+wo.z*.9); transformed.x+=wv*${o.wind.toFixed(3)}*max(position.y,0.); transformed.z+=wv*${(o.wind * 0.6).toFixed(3)}*max(position.y,0.); }` : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 wp_ = vec4(transformed,1.);
         #ifdef USE_INSTANCING
           wp_ = instanceMatrix*wp_;
         #endif
         vWP = (modelMatrix*wp_).xyz; vOP = position;`);
+    if (o.wind) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWP; varying vec3 vOP;
-        uniform vec3 uHero, uFogCol, uRim; uniform sampler2D uVis; uniform vec2 uVisSize; uniform float uTime, uCut, uFogH, uSight;
+        uniform vec3 uHero, uFogCol, uRim; uniform sampler2D uVis; uniform vec2 uVisSize; uniform float uTime, uCut, uFogH, uSight, uOut; uniform vec3 uFar;
         ${o.char ? 'uniform float uFlash, uDis, uTintK; uniform vec3 uTint;' : ''}
         float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
         float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -62,12 +68,12 @@ export function prep<M extends THREE.Material>(mat: M, o: PrepOpts = {}, own?: C
           outgoingLight = mix(outgoingLight, uTint*(.35+fr*1.6), uTintK);
           outgoingLight += vec3(1.,.85,.7)*uFlash*(.35+fr*1.4);
           if(uDis>0.) outgoingLight += vec3(1.5,.7,.25)*smoothstep(uDis+.13,uDis,dn)*2.; }` : ''}
-        { float vis = texture2D(uVis, vWP.xz/uVisSize).r;
+        { float vis = texture2D(uVis, vWP.xz/uVisSize).r; if(uOut>.5) vis=max(vis,.86);
           float hd = length(vWP.xz-uHero.xz);
-          float dark = 1.-smoothstep(uSight*.6,uSight*1.25,hd);
+          float dark = max(uOut,1.-smoothstep(uSight*.6,uSight*1.25,hd));
           float hf = clamp(1.-vWP.y/2.2,0.,1.); float w = ${TOUCH ? '.5+.22*sin(vWP.x*.9+uTime*.35+sin(vWP.z*.7))*sin(vWP.z*.8-uTime*.25+sin(vWP.x*.5))' : 'n3(vec3(vWP.xz*.32+uTime*.12,uTime*.1))*.75+n3(vec3(vWP.xz*.9-uTime*.1,uTime*.15))*.25'};
           outgoingLight = mix(outgoingLight, uFogCol*(.6+w), clamp(hf*w*uFogH + (1.-dark)*.35,0.,.9));
-          outgoingLight *= vis*vis*(.18+.82*dark); }
+          outgoingLight *= vis*vis*(.18+.82*dark); if(uOut>.5) outgoingLight=mix(outgoingLight,uFar,smoothstep(30.,72.,length(vWP-cameraPosition))); }
         #include <opaque_fragment>`);
   };
   const key = JSON.stringify(o);

@@ -1,0 +1,5 @@
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--enable-gpu','--use-angle=d3d11','--mute-audio'], defaultViewport:{width:1200,height:640}});
+const p=await b.newPage(); p.on('pageerror',e=>console.log(e.message)); await p.goto('http://localhost:5199/?hist=3'); await p.waitForFunction('window.ready',{timeout:60000});
+console.log(await p.evaluate(async()=>{const g=window.game; const P=window.PORT; if(!P) return 'pas de PORT'; const box=document.createElement('div'); box.style.cssText='position:fixed;inset:0;background:#222;z-index:9999;display:flex;flex-wrap:wrap;color:#fff;font:14px sans-serif'; for(const [k,l] of P.list){const s=P.portrait(g.eng,l); box.innerHTML+=`<div style="width:150px"><img src="${s}" width=145 height=145><br>${k}</div>`;} document.body.append(box); return P.list.length;}));
+await p.screenshot({path:process.argv[2],type:'jpeg',quality:85}); await b.close();

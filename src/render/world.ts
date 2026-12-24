@@ -5,6 +5,7 @@ import { Rng } from '../core/rng.ts';
 import type { LevelDef, Deco } from '../data/levels.ts';
 import { U, stone, lib, instances, Culler, freeTex, prep } from './assets.ts';
 import type { Engine, LightSource } from './engine.ts';
+import { dressOut, furnish, type Sky } from './outdoor.ts';
 
 export const WALL_H = 3.7;
 const CHUNK = 12;
@@ -76,6 +77,8 @@ export class World {
   /** Raccourcit la portée de vue de l'étage (présage « Nuit épaisse »). */
   sight(k: number): void { U.uSight.value *= k; }
   blocks = new Map<number, THREE.Object3D>();
+  /** Ciel des lieux ouverts. */
+  sky: Sky | null = null;
   private flames: THREE.InstancedMesh | null = null;
   private lastCell = -1;
   private owned: { dispose(): void }[] = []; private cull = new Culler(); private sift = (c: THREE.PerspectiveCamera) => this.cull.run(c);
@@ -95,10 +98,12 @@ export class World {
     w.owned.push(wallM, floorM);
     w.stoneWork(wallM, floorM);
     w.dress(new Rng(seed ^ 0x5bd1e995), wallM);
+    if (def.out) w.sky = dressOut(w, def.out, seed, o => w.owned.push(o), im => w.cull.add(im)); else furnish(w.group, d, o => w.owned.push(o));
     U.uVis.value = w.visTex; U.uVisSize.value.set(d.w * CELL, d.h * CELL);
-    U.uFogCol.value.set(def.fog); U.uFogH.value = def.fogH; U.uRim.value.set(def.rim); U.uSight.value = def.sight;
+    U.uFogCol.value.set(def.fog); U.uFogH.value = def.fogH; U.uRim.value.set(def.rim); U.uSight.value = def.sight; U.uOut.value = def.out ? 1 : 0; U.uFar.value.set(def.out?.far ?? 0);
+    if (def.out) { w.seen.fill(1); w.vis.fill(1); w.visBuf.fill(255); w.visTex.needsUpdate = true; }
     eng.sun.color.set(def.sun[0]); eng.sun.intensity = def.sun[1] * 2.1; eng.hemi.color.set(def.sky[0]); eng.hemi.groundColor.set(def.sky[1]); eng.hemi.intensity = def.sky[2] * 2.6;
-    eng.heroLight.color.set(def.hero); eng.scene.environmentIntensity = def.env; eng.setGrade(def.grade);
+    eng.heroLight.color.set(def.hero); eng.heroLight.intensity = def.heroK ?? 15; eng.scene.environmentIntensity = def.env; eng.setGrade(def.grade);
     eng.scene.add(w.group); eng.before.add(w.sift);
     return w;
   }
@@ -110,8 +115,12 @@ export class World {
     const liquid = new Geo();
     for (let cy = 0; cy < d.h; cy += CHUNK) for (let cx = 0; cx < d.w; cx += CHUNK) {
       const F = new Geo(), W = new Geo();
+      if (!cx && !cy) for (const s of d.slab ?? []) { const put = (v: number[][], a: number[]) => F.quad(v, [0, 1, 0], v.map(p => [p[0] / fs, -p[2] / fs]), a);
+        if (s.r) { const [x0, z0, x1, z1] = s.r; for (let z = z0; z < z1 - 0.01; z += 1) for (let x = x0; x < x1 - 0.01; x += 1) { const u = Math.min(x1, x + 1), v = Math.min(z1, z + 1), e = (a: number, b: number) => (a <= x0 || a >= x1 ? (x1 - x0 < z1 - z0 ? 0.7 : 1) : 1) * (b <= z0 || b >= z1 ? (z1 - z0 < x1 - x0 ? 0.7 : 1) : 1); put([[x, 0.004, v], [u, 0.004, v], [u, 0.004, z], [x, 0.004, z]], [e(x, v), e(u, v), e(u, z), e(x, z)]); } }
+        if (s.c) { const [x, z, rx, rz] = s.c, n = 40, m = 5; for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const q = (i: number, j: number) => { const a = (i / n) * 6.2832; return [x + (Math.sin(a) * rx * j) / m, 0.007, z + (Math.cos(a) * rz * j) / m]; }; put([q(i, j + 1), q(i + 1, j + 1), q(i + 1, j), q(i, j)], j === m - 1 ? [0.72, 0.72, 1, 1] : [1, 1, 1, 1]); } } }
       for (let y = cy; y < Math.min(d.h, cy + CHUNK); y++) for (let x = cx; x < Math.min(d.w, cx + CHUNK); x++) {
         const X = x * CELL, Z = y * CELL, k = t(x, y);
+        if (def.out && k === T.WALL) continue;
         if (k !== T.WALL) {
           const haz = k === T.HAZARD;
           // Occlusion en neuf points : coins, milieux d'arêtes, centre
@@ -129,12 +138,12 @@ export class World {
             if (t(x - 1, y) !== T.HAZARD) side([[X, -0.5, Z + CELL], [X, -0.5, Z], [X, 0, Z], [X, 0, Z + CELL]], [1, 0, 0]);
             if (t(x + 1, y) !== T.HAZARD) side([[X + CELL, -0.5, Z], [X + CELL, -0.5, Z + CELL], [X + CELL, 0, Z + CELL], [X + CELL, 0, Z]], [-1, 0, 0]);
             if (t(x, y + 1) !== T.HAZARD) side([[X + CELL, -0.5, Z + CELL], [X, -0.5, Z + CELL], [X, 0, Z + CELL], [X + CELL, 0, Z + CELL]], [0, 0, -1]);
-          } else for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+          } else if (!def.out) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
             const x0 = X + i, x1 = x0 + 1, z0 = Z + j, z1 = z0 + 1;
             F.quad([[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], [0, 1, 0], [[x0 / fs, -z1 / fs], [x1 / fs, -z1 / fs], [x1 / fs, -z0 / fs], [x0 / fs, -z0 / fs]],
               [a[j + 1][i] * self, a[j + 1][i + 1] * self, a[j][i + 1] * self, a[j][i] * self]);
           }
-          if (k === T.PILLAR) this.pillar(W, X + CELL / 2, Z + CELL / 2, !!d.low || d.rooms[d.roomAt[y * d.w + x]]?.kind === 'bomber');
+          if (k === T.PILLAR && !this.def.out) this.pillar(W, X + CELL / 2, Z + CELL / 2, !!d.low || d.rooms[d.roomAt[y * d.w + x]]?.kind === 'bomber');
           continue;
         }
         // Dessus du mur : clair au bord, noir vers l'intérieur
@@ -221,7 +230,7 @@ export class World {
     W.box(x - 0.72, H - 0.35, z - 0.72, x + 0.72, H, z + 0.72, s, 0.8, low ? 0.9 : 0.5);
   }
 
-  private light(x: number, y: number, z: number, c: number, p: number, r: number, f = 0.15): LightSource { const l = this.eng.addLight(new THREE.Vector3(x, y, z), c, p, r, f); this.lights.push(l); return l; }
+  light(x: number, y: number, z: number, c: number, p: number, r: number, f = 0.15): LightSource { const l = this.eng.addLight(new THREE.Vector3(x, y, z), c, p, r, f); this.lights.push(l); return l; }
 
   private dress(rng: Rng, wallM: THREE.Material): void {
     const { d, def } = this; const flames: number[][] = [];
@@ -255,7 +264,7 @@ export class World {
     // Arches aux portes des grandes salles et puits de lumière
     const shaftG = new THREE.CylinderGeometry(1.1, 2.5, 7, 20, 1, true); const shaftM = shaftMat(def.sun[0]); this.owned.push(shaftG, shaftM);
     for (const r of d.rooms) {
-      if (r.w < 8 || r.h < 8 || (r.kind !== 'guardian' && r.kind !== 'shrine' && r.kind !== 'spawn' && !rng.chance(0.4))) continue;
+      if (d.paint || def.out || r.w < 8 || r.h < 8 || (r.kind !== 'guardian' && r.kind !== 'shrine' && r.kind !== 'spawn' && !rng.chance(0.4))) continue;
       const x = (r.x + r.w / 2 + (r.kind === 'combat' ? rng.range(-2, 2) : 0)) * CELL, z = (r.y + r.h / 2 + (r.kind === 'combat' ? rng.range(-2, 2) : 0)) * CELL;
       const s = new THREE.Mesh(shaftG, shaftM); s.position.set(x - 0.7, 3.4, z - 0.4); s.rotation.set(0.12, 0, -0.2); s.renderOrder = 5; this.group.add(s);
       this.light(x, 3, z, def.sun[0], 16, 9, 0);
@@ -264,6 +273,7 @@ export class World {
     const rocks: THREE.Matrix4[] = [];
     for (let i = 0; i < 130; i++) { const x = rng.int(1, d.w - 2), y = rng.int(1, d.h - 2); if (d.tiles[y * d.w + x] === T.FLOOR && (d.tiles[y * d.w + x + 1] === T.WALL || d.tiles[(y - 1) * d.w + x] === T.WALL)) rocks.push(M((x + rng.range(0.1, 0.9)) * CELL, 0, (y + rng.range(0.1, 0.9)) * CELL, rng.range(0, 6), rng.range(0.7, 2.1))); }
     add(flatCache('decor', 'rock_07'), rocks);
+    for (const [x, y, z, c, p, r, f] of d.lamps ?? []) { this.light(x, y, z, c, p, r, f ? 0.14 : 0.04); if (f) flames.push([x, y - f * 0.35, z, f]); }
     if (flames.length) this.flames = this.makeFlames(flames, def.flame);
     // Poussières en suspension, toujours autour du héros
     const N = 260, g = new THREE.BufferGeometry(); const p = new Float32Array(N * 3); for (let i = 0; i < p.length; i++) p[i] = Math.random(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
@@ -275,7 +285,9 @@ export class World {
     void wallM;
   }
 
-  private makeFlames(list: number[][], col: [number, number]): THREE.InstancedMesh {
+  /** Une lampe sur pied, posée pendant la partie : chaque chantier du village en allume une. */
+  lantern(x: number, z: number): void { const g = new THREE.Group(), m = prep(new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.9 })), a = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.7, 6), m), b = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.34), m), c = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.5, 0.6), fog: false })); a.position.y = 0.85; b.position.y = 1.72; c.position.y = 1.88; c.scale.y = 1.5; g.add(a, b, c); this.owned.push(m, a.geometry, b.geometry, c.geometry, c.material as THREE.Material); g.position.set(x, 0, z); a.castShadow = true; this.group.add(g); this.light(x, 2, z, 0xffa850, 5, 5); }
+  makeFlames(list: number[][], col: [number, number]): THREE.InstancedMesh {
     const g = new THREE.PlaneGeometry(1, 1.7); g.translate(0, 0.42, 0); const m = flameMat(col[0], col[1]); this.owned.push(g, m);
     const im = new THREE.InstancedMesh(g, m, list.length); const t = new THREE.Matrix4();
     list.forEach((f, i) => im.setMatrixAt(i, t.makeScale(f[3], f[3], f[3]).setPosition(f[0], f[1], f[2])));
@@ -284,6 +296,7 @@ export class World {
 
   /** Dévoile la salle ou le couloir autour du héros. */
   reveal(x: number, z: number, dt: number): void {
+    if (this.def.out) return;
     const { d } = this; const cx = Math.floor(x / CELL), cy = Math.floor(z / CELL), c = cy * d.w + cx;
     if (c !== this.lastCell && cx >= 0 && cy >= 0 && cx < d.w && cy < d.h) {
       this.lastCell = c; const f = floodFill(d, cx, cy), r = d.roomAt[c];

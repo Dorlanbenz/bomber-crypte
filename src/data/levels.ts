@@ -1,5 +1,6 @@
 import type { DungeonParams } from '../core/dungeon.ts';
 import type { Grade } from '../render/engine.ts';
+import type { OutDef } from '../render/outdoor.ts';
 
 export type HazardKind = 'water' | 'poison' | 'lava' | 'deep' | 'void';
 export interface Deco { from: 'decor' | 'props'; name: string; scale: number; w: number; r: number; light?: [number, number, number, number]; y?: number; flame?: number; }
@@ -14,6 +15,8 @@ export interface LevelDef {
   deco: Deco[]; banner: string;
   foes: readonly (readonly [string, number])[]; perRoom: [number, number]; power: number;
   boss: string; root: number; scale: number[]; tempo: number;
+  /** Lieu à ciel ouvert : arbres au lieu des murs. */
+  /** Force de la lanterne du héros (15 par défaut). */ heroK?: number; out?: OutDef;
 }
 
 const vases: Deco[] = [

@@ -12,7 +12,7 @@ const NAMES: Record<string, string> = { 'Stick gauche': 'Joystick', X: '⚔️ A
 export const label = (pad: string): string => NAMES[pad] ?? pad;
 
 /** Cases du bandeau de jeu qui deviennent des boutons. Le type de bombe passe avant la bombe, qui le contient. */
-const SLOTS: [string, Act][] = [['.bt', 'kind'], ['.slot.bomb', 'bomb'], ['.slot.hpot', 'hp'], ['.slot.mpot', 'mp'], ['.wpn', 'swap'], ['.prompt', 'use'], ['.pt', 'skills'], ['.mini', 'map']];
+const SLOTS: [string, Act][] = [['.bt', 'kind'], ['.slot.bomb', 'bomb'], ['.slot.hpot', 'hp'], ['.slot.mpot', 'mp'], ['.slot.sac', 'tool'], ['.wpn', 'swap'], ['.prompt', 'use'], ['.pt', 'skills'], ['.mini', 'map']];
 const SKILL: Act[] = ['q', 'e', 'r', 'v'];
 
 const SHIELD = '<svg class="ic" viewBox="0 0 24 24" fill="#e8e0cf"><path d="M12 2 4 5v6.2c0 5 3.300 8.700 8 10.800 4.700-2.100 8-5.800 8-10.800V5z"/><path fill="#17110b" d="M12 4.700v14.400c-3.200-1.800-5.500-4.500-5.500-8V6.700z" opacity=".55"/></svg>';
@@ -22,7 +22,7 @@ export class Touch {
   constructor(g: Game, root: HTMLElement, hud: HTMLElement) {
     this.g = g; this.root = root; root.classList.add('touch'); g.input.tactile = true; g.input.usingPad = true;
     this.pad = document.createElement('div'); this.pad.className = 'tc';
-    this.pad.innerHTML = ic(`<div class="joy"><i></i></div><button class="tb atk" data-act="attack"><em>⚔️</em></button><button class="tb dod" data-act="dodge"><em>💨</em></button><button class="tb grd" data-act="guard"><em>${SHIELD}</em></button><button class="tb act" data-act="use"><b>Agir</b></button><button class="tb fur" data-act="fury"><em>🔥</em></button><div class="top"><button class="tb" data-act="pause" aria-label="Pause"><b>II</b></button><button class="tb" data-act="inv" aria-label="Équipement"><em>🎒</em></button><button class="tb tal" data-act="skills" aria-label="Talents"><em>⭐</em></button></div>`);
+    this.pad.innerHTML = ic(`<div class="joy"><i></i></div><button class="tb atk" data-act="attack"><em>⚔️</em></button><button class="tb dod" data-act="dodge"><em>💨</em></button><button class="tb grd" data-act="guard"><em>${SHIELD}</em></button><button class="tb act" data-act="use"><b>Agir</b></button><button class="tb fur" data-act="fury"><em>🔥</em></button><button class="tb spk" data-act="spark" aria-label="Étincelle"><em>🕯</em></button><div class="top"><button class="tb" data-act="pause" aria-label="Pause"><b>II</b></button><button class="tb" data-act="inv" aria-label="Équipement"><em>🎒</em></button><button class="tb tal" data-act="skills" aria-label="Talents"><em>⭐</em></button></div>`);
     this.base = this.pad.querySelector('.joy')!; this.knob = this.base.querySelector('i')!; hud.before(this.pad);
     const turn = document.createElement('div'); turn.className = 'turn'; turn.innerHTML = '<p><b>Tourne ton téléphone</b>Bomber Crypte se joue à l’horizontale.</p>'; root.append(turn);
     for (const t of [this.pad, hud]) t.addEventListener('pointerdown', e => this.down(e));
@@ -57,6 +57,6 @@ export class Touch {
   /** À chaque image : les commandes suivent l'état du jeu. */
   frame(inGame: boolean): void {
     const g = this.g, s = g.state, on = inGame && (s === 'play' || s === 'cine'); if (on !== this.live) { this.live = on; this.root.classList.toggle('tlive', on); } if (s !== 'play' && (this.stick >= 0 || this.fingers.size)) this.drop();
-    if (!on) return; const c = this.root.classList; c.toggle('tcine', s === 'cine'); c.toggle('tnear', !!g.things.near?.label); c.toggle('tfury', (g.run.fury ?? 0) >= 100); c.toggle('tpts', g.run.pts > 0);
+    if (!on) return; const c = this.root.classList; c.toggle('tcine', s === 'cine'); c.toggle('tnear', !!g.things.near?.label); c.toggle('tfury', (g.run.fury ?? 0) >= 100); c.toggle('tspark', !!g.tale?.spark.ready && s === 'play'); c.toggle('tpts', g.run.pts > 0);
   }
 }

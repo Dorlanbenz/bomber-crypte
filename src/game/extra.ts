@@ -47,20 +47,20 @@ export class Extra {
   pal: Ally | null = null; private rivalT = 0; private rivalIn = false; echo: Foe | null = null; private echoIn = false;
   /** Il arrive une fois par étage, du deuxième au quatrième, quand le héros a déjà pas mal combattu. */
   private rivalWatch(dt: number): void {
-    const g = this.g, L = g.run.level; if (g.tuto || g.arena || g.run.duel !== undefined || g.state !== 'play' || g.fight || this.rivalIn) return;
+    const g = this.g, L = g.run.level; if (g.tuto || g.arena || g.run.duel !== undefined || g.state !== 'play' || g.fight || this.rivalIn || g.tale && !/bois|forges|biblio/.test(g.tale.zone.id)) return; const T = !!g.tale;
     if (L === 4 && g.run.rival) { this.rivalIn = true; const h = g.hero, p = g.grid.free(h.x + 2, h.z + 2); this.pal = new Ally(g, 'artificier', p.x, p.z, true); g.fx.burst(p.x, 0.8, p.z, { n: 26, color: 0x6a5a80, speed: 2.4, up: 1.5, life: 1.1, size: 0.6, add: false, grow: 1.5 }); g.sound('dash', 0.8, 0.7); g.ui.banner('Le Rival marche avec toi'); g.pop(p.x, 2.4, p.z, '« Le Roi m’a volé mes bombes. »', 'perfect'); return; }
     if (L < 1 || L > 3 || g.run.stats.kills - g.mark.kills < 7) return;
     const busy = g.foes.some(f => !f.gone && /chase|wind|act|rec/.test(f.st) && Math.hypot(f.x - g.hero.x, f.z - g.hero.z) < 14); this.rivalT = busy ? 0 : this.rivalT + dt; if (this.rivalT < 2.5) return;
     this.rivalIn = true; const h = g.hero; let x = h.x, z = h.z; for (let i = 0; i < 24; i++) { const a = Math.random() * Math.PI * 2, r = 5 + Math.random() * 3; x = h.x + Math.sin(a) * r; z = h.z + Math.cos(a) * r; if (!g.grid.solid(x, z) && g.grid.clear(h.x, h.z, x, z, true)) break; }
     const f = g.spawn('rival', x, z, { alert: true }); g.fx.pillar(f.x, f.z, 1.3, 6, 0x9a60d0, 1.1); g.fx.burst(f.x, 0.8, f.z, { n: 30, color: 0x5a4a70, speed: 3, up: 1.5, life: 1.2, size: 0.6, add: false, grow: 1.6 }); g.sound('laugh', 1, 1, f.x, f.z); g.shake(0.4);
-    g.ui.banner(['', 'Le Bombardier Noir', 'Le Rival est de retour', 'Le Rival, dernier duel'][L]); g.pop(f.x, 2.6, f.z, ['', '« Ces bombes sont à moi. »', '« Tu m’as fait mal, la dernière fois. »', '« Cette fois, personne ne s’enfuit. »'][L], 'miss'); g.hint('rival', 'Le Bombardier Noir pose ses bombes comme toi, et fuit les explosions. Coupe-lui la route.');
+    g.ui.banner((T ? ['', 'Une ombre te barre la route', 'L’Ombre est revenue', 'L’Ombre, dernier avertissement'] : ['', 'Le Bombardier Noir', 'Le Rival est de retour', 'Le Rival, dernier duel'])[L]); g.pop(f.x, 2.6, f.z, (T ? ['', '« Rentre chez toi. »', '« Tu brilles encore plus qu’hier. »', '« Ne lis pas cette page. »'] : ['', '« Ces bombes sont à moi. »', '« Tu m’as fait mal, la dernière fois. »', '« Cette fois, personne ne s’enfuit. »'])[L], 'miss'); g.hint('rival', (T ? 'L’Ombre' : 'Le Bombardier Noir') + ' pose ses bombes comme toi, et fuit les explosions. Coupe-lui la route.');
   }
   /** Aux deux premières rencontres il s'éclipse dans la fumée en laissant son butin. */
   rivalFlees(f: Foe): boolean {
-    const g = this.g; if (g.run.level >= 3) return false; f.vanish(); g.fx.burst(f.x, 0.9, f.z, { n: 40, color: 0x5a4a70, speed: 3.4, up: 2, life: 1.3, size: 0.75, add: false, grow: 1.7 }); g.sound('dash', 1, 0.6, f.x, f.z); g.ui.banner('Le Rival s’échappe'); g.pop(f.x, 2.4, f.z, '« On se reverra plus bas. »', 'miss');
+    const g = this.g; if (g.run.level >= 3) return false; f.vanish(); g.fx.burst(f.x, 0.9, f.z, { n: 40, color: 0x5a4a70, speed: 3.4, up: 2, life: 1.3, size: 0.75, add: false, grow: 1.7 }); g.sound('dash', 1, 0.6, f.x, f.z); g.ui.banner(g.tale ? 'L’Ombre s’éclipse' : 'Le Rival s’échappe'); g.pop(f.x, 2.4, f.z, g.tale ? '« Tu ne sais même pas qui te regarde. »' : '« On se reverra plus bas. »', 'miss');
     g.xp(f.def.xp); g.things.gold(f.x, f.z, 45 + 25 * g.run.level); g.things.loot(f.x, f.z, 1); g.things.drop('hpot', f.x, f.z); this.gainSouls(5, f.x, f.z); return true;
   }
-  private rivalDown(f: Foe): void { const g = this.g; g.run.rival = true; g.slow(1.2, 0.3); g.ui.banner('Le Rival est vaincu'); g.pop(f.x, 2.4, f.z, '« Garde-les. Et tue le Roi. »', 'perfect'); this.gainSouls(12, f.x, f.z); this.count('rival'); const p = g.grid.roomy(f.x, f.z); g.combat.after(1.6, () => { g.things.make('chest', p.x, p.z, g.yaw, -1, 'epic'); g.total.chests++; g.sound('win', 0.7); }); }
+  private rivalDown(f: Foe): void { const g = this.g; g.run.rival = true; g.slow(1.2, 0.3); g.ui.banner(g.tale ? 'L’Ombre se dissipe' : 'Le Rival est vaincu'); g.pop(f.x, 2.4, f.z, g.tale ? '« Alors lis. Et déteste-moi moins. »' : '« Garde-les. Et tue le Roi. »', 'perfect'); this.gainSouls(12, f.x, f.z); this.count('rival'); const p = g.grid.roomy(f.x, f.z); g.combat.after(1.6, () => { g.things.make('chest', p.x, p.z, g.yaw, -1, 'epic'); g.total.chests++; g.sound('win', 0.7); }); }
 
   // --- Sceaux ------------------------------------------------------------------
   sealsT = 0; sealsN = 0;
@@ -78,7 +78,7 @@ export class Extra {
   }
 
   update(dt: number): void {
-    const g = this.g; if (!g.tuto && !g.arena && !this.warned && g.run.level < 4 && !g.fight && !g.key) { const r = g.d.rooms.find(o => o.kind === 'guardian')!, w = g.d.w; if (r.doors.some(c => Math.hypot(mid(c % w) - g.hero.x, mid(Math.floor(c / w)) - g.hero.z) < 7)) { this.warned = true; const left = g.d.rooms.filter(o => !/guardian|secret|spawn|exit/.test(o.kind) && !g.world.seen[(o.y + (o.h >> 1)) * w + o.x + (o.w >> 1)]).length; if (left > 2) { g.sound('roar', 0.35, 0.6, mid(r.x + (r.w >> 1)), mid(r.y + (r.h >> 1))); g.ui.banner('Le gardien est derrière cette porte'); g.ui.objective(`Tu peux encore reculer : ${left} salles t’attendent, avec de quoi t’équiper.`); } } }
+    const g = this.g; if (!g.tuto && !g.tale && !g.arena && !this.warned && g.run.level < 4 && !g.fight && !g.key) { const r = g.d.rooms.find(o => o.kind === 'guardian')!, w = g.d.w; if (r.doors.some(c => Math.hypot(mid(c % w) - g.hero.x, mid(Math.floor(c / w)) - g.hero.z) < 7)) { this.warned = true; const left = g.d.rooms.filter(o => !/guardian|secret|spawn|exit/.test(o.kind) && !g.world.seen[(o.y + (o.h >> 1)) * w + o.x + (o.w >> 1)]).length; if (left > 2) { g.sound('roar', 0.35, 0.6, mid(r.x + (r.w >> 1)), mid(r.y + (r.h >> 1))); g.ui.banner('Le gardien est derrière cette porte'); g.ui.objective(`Tu peux encore reculer : ${left} salles t’attendent, avec de quoi t’équiper.`); } } }
     this.rivalWatch(dt); this.pal?.update(dt); if (!this.echoIn && this.g.state === 'play') { this.echoIn = true; this.echo = wakeEcho(this.g); } if (this.echo) driveEcho(this.g, this.echo, dt);
     if (this.trialT >= 0) this.trialT += dt; this.ally?.update(dt); this.sealsT = 0; this.sealsN = 0;
     for (const t of g.things.list) {
