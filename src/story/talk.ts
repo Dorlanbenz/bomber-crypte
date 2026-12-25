@@ -10,7 +10,7 @@ export class Talk {
   constructor(g: Game, skip: () => void) {
     this.g = g; const e = this.el = document.createElement('div'); e.className = 'talk'; e.innerHTML = `<div class="carton"></div><button class="pass">Passer${TOUCH ? '' : ' <kbd>Échap</kbd>'}</button><div class="tbox"><div class="tface"></div><div class="tin"><b></b><p></p><div class="topts"></div></div><i class="tgo"></i></div>`; g.ui.root.append(e);
     const q = (s: string) => e.querySelector<HTMLElement>(s)!; this.box = q('.tbox'); this.face = q('.tface'); this.name = q('.tin b'); this.txt = q('.tin p'); this.opts = q('.topts'); this.crd = q('.carton'); q('.pass').addEventListener('click', ev => { ev.stopPropagation(); skip(); });
-    e.addEventListener('pointerdown', ev => { if (!(ev.target as HTMLElement).closest('button')) this.push(); });
+    e.addEventListener('pointerdown', ev => { if (!this.list.length && !(ev.target as HTMLElement).closest('button')) this.push(); });
     this.onKey = ev => { if (!this.live || ev.repeat) return; const k = ev.code; if (k === 'Escape') { ev.preventDefault(); skip(); } else if (k === 'Space' || k === 'KeyF' || k === 'Enter') { ev.preventDefault(); this.push(); } else if (this.list.length) { if (k === 'ArrowUp' || k === 'KeyW' || k === 'ArrowLeft' || k === 'KeyA') this.move(-1); else if (k === 'ArrowDown' || k === 'KeyS' || k === 'ArrowRight' || k === 'KeyD') this.move(1); else { const d = /^Digit(\d)$/.exec(k); if (d && +d[1] >= 1 && +d[1] <= this.list.length) this.take(+d[1] - 1); } } }; addEventListener('keydown', this.onKey);
   }
   open(): void { this.live = true; this.el.classList.add('on'); this.g.ui.root.classList.add('scene'); this.box.classList.remove('on'); }
