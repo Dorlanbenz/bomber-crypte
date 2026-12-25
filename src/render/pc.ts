@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { prep } from './assets.ts';
+import { patient } from './net.ts';
 import { REEL } from './reel.ts';
 
 const got = new Map<string, THREE.Object3D>(), wait = new Map<string, Promise<void>>(), loader = new GLTFLoader();
@@ -9,7 +10,7 @@ export const pc = (n: string): THREE.Object3D | undefined => got.get(n);
 /** Charge ces objets s'ils manquent. Un échec laisse l'ancienne forme en place. */
 export async function pcLoad(names: string[], arme = false): Promise<void> {
   if (!REEL) return;
-  await Promise.all(names.map(n => { if (got.has(n)) return; let p = wait.get(n); if (!p) wait.set(n, p = loader.loadAsync(`./a/pc/${n}.glb`).then(g => { g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) soigne(m, arme, n); }); g.scene.updateMatrixWorld(true); got.set(n, g.scene); }).catch(() => {}).finally(() => wait.delete(n))); return p; }));
+  await Promise.all(names.map(n => { if (got.has(n)) return; let p = wait.get(n); if (!p) wait.set(n, p = patient(() => loader.loadAsync(`./a/pc/${n}.glb`)).then(g => { g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) soigne(m, arme, n); }); g.scene.updateMatrixWorld(true); got.set(n, g.scene); }).catch(() => {}).finally(() => wait.delete(n))); return p; }));
 }
 export function pcFree(garde: Set<string>): void {
   for (const [n, g] of got) { if (garde.has(n) || Object.values(ARMES).includes(n)) continue; g.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.geometry.dispose(); const s = m.material as THREE.MeshStandardMaterial; for (const t of [s.map, s.normalMap, s.alphaMap, s.roughnessMap, s.metalnessMap]) t?.dispose(); s.dispose(); }); got.delete(n); }

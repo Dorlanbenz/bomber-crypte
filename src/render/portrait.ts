@@ -3,14 +3,24 @@ import * as THREE from 'three';
 import type { Engine } from './engine.ts';
 import { Model, type LookDef } from './model.ts';
 import { U } from './assets.ts';
+import { REEL } from './reel.ts';
+import { VISAGES } from '../data/visages.ts';
 
 const cache = new Map<string, string>(); const W = 256;
 /** Une carte de visibilité toute blanche : le portrait n'a pas de brouillard. */
 const lit = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); lit.needsUpdate = true;
 const key = (l: LookDef): string => `${l.char}|${l.tint ?? ''}|${l.dye ?? ''}|${l.scale}|${l.head}|${l.right ?? ''}|${l.hide ?? ''}|${l.real ?? ''}|${l.hue ?? ''}|${l.teint ?? ''}`;
-export const portraitOf = (l: LookDef): string | undefined => cache.get(key(l));
+/** Nom de fichier d'un visage : change dès que l'apparence change, un vieux portrait n'est donc jamais montré. */
+export const visage = (l: LookDef): string => { let h = 2166136261; for (const c of key(l)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
+/** Formes simples : les portraits sont livrés tout faits (`npm run visages`). Les photographier au chargement figeait un téléphone 18 s. */
+const pret = (l: LookDef): string | undefined => { const n = !REEL && l.char ? visage(l) : ''; return n && VISAGES.has(n) ? `./a/v/${n}.webp` : undefined; };
+export const portraitOf = (l: LookDef): string | undefined => cache.get(key(l)) ?? pret(l);
+const vus = new Map<string, HTMLImageElement>();
+/** Fait venir l'image d'avance pour que le visage soit là dès la première réplique. Vrai s'il n'y a rien à photographier. */
+export function avance(l: LookDef): boolean { const u = pret(l); if (u && !vus.has(u)) { const i = new Image(); i.src = u; vus.set(u, i); } return !!u || !l.char || cache.has(key(l)); }
 /** À appeler pendant un chargement : la première photo compile un matériau. */
-export function portrait(E: Engine, look: LookDef): string {
+export function portrait(E: Engine, look: LookDef, neuf = false): string {
+  const v = neuf ? undefined : pret(look); if (v) return v;
   const k = key(look), old = cache.get(k); if (old !== undefined) return old; if (!look.char) { cache.set(k, ''); return ''; }
   const s = new THREE.Scene(), m = new Model({ ...look, scale: 1 }), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 30), rt = new THREE.WebGLRenderTarget(W, W, { samples: 4 }); s.environment = E.scene.environment;
   const key1 = new THREE.DirectionalLight(0xffe2b8, 3.4), rim = new THREE.DirectionalLight(0x6f9cff, 4); key1.position.set(1.5, 2.6, 3); rim.position.set(-2.5, 2, -2.4); s.add(m.root, key1, rim, new THREE.HemisphereLight(0x9fb0ff, 0x503828, 1.1));

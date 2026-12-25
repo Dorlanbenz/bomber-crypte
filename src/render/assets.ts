@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patient } from './net.ts';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TOUCH } from '../ui/touch.ts';
@@ -149,14 +150,14 @@ export async function loadAll(onProgress: (k: number) => void): Promise<void> {
   // Quatre chargements à la fois pour ménager la mémoire
   const queue = [...jobs];
   await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let j = queue.shift(); j; j = queue.shift()) { j[1](await loader.loadAsync(`./a/${j[0]}.glb`)); onProgress(++done / jobs.length); }
+    for (let j = queue.shift(); j; j = queue.shift()) { j[1](await patient(() => loader.loadAsync(`./a/${j[0]}.glb`))); onProgress(++done / jobs.length); }
   }));
 }
 
 const texCache = new Map<string, THREE.Texture>();
 export async function tex(id: string, srgb = false): Promise<THREE.Texture> {
   const hit = texCache.get(id); if (hit) return hit;
-  const t = await texLoader.loadAsync(`./a/tex/${id}.webp`);
+  const t = await patient(() => texLoader.loadAsync(`./a/tex/${id}.webp`));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   texCache.set(id, t); return t;

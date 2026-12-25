@@ -7,6 +7,7 @@ import { prep, tex } from './assets.ts';
 import type { OutDef, Paint } from './outdoor.ts';
 import { pcFree, pcLoad, sortes } from './pc.ts';
 import { REEL } from './reel.ts';
+import { patient } from './net.ts';
 
 const D = '../pc/tex/';
 /** Matières d'un objet peint : lisse, bois, pierre, enduit, tuiles. La taille du motif est en mètres. */
@@ -38,7 +39,7 @@ export const NAT = {
   async load(def: LevelDef, own: (o: { dispose(): void }) => void): Promise<void> {
     this.on = false; this.c = null; this.ciel = null; if (!REEL) return; if (!def.out) pcFree(new Set());
     const c = def.out ? CLIMATS[climat(def.out)] : null, ids = this.textures(def), jobs: Promise<unknown>[] = ids.flatMap(n => ['_d', '_n', '_r'].map(async s => { this.t[n.slice(D.length) + s] = await tex(n + s, s === '_d'); }));
-    if (c) { jobs.push(pcLoad(def.tag === 'Dehors' ? [...PLANTES, 'falaise', 'falaise2'] : PLANTES)); if (!hdr.has(c.ciel)) jobs.push(new HDRLoader().loadAsync(`./a/pc/ciel/${c.ciel}.hdr`).then(t => { t.mapping = THREE.EquirectangularReflectionMapping; t.wrapS = THREE.RepeatWrapping; hdr.set(c.ciel, t); })); }
+    if (c) { jobs.push(pcLoad(def.tag === 'Dehors' ? [...PLANTES, 'falaise', 'falaise2'] : PLANTES)); if (!hdr.has(c.ciel)) jobs.push(patient(() => new HDRLoader().loadAsync(`./a/pc/ciel/${c.ciel}.hdr`)).then(t => { t.mapping = THREE.EquirectangularReflectionMapping; t.wrapS = THREE.RepeatWrapping; hdr.set(c.ciel, t); })); }
     try { await Promise.all(jobs); } catch { return; }
     this.on = true; this.c = c; this.ciel = c ? hdr.get(c.ciel) ?? null : null; { const s = this.ciel && soleil(this.ciel); if (s && def.out) { const a = def.out.sky.dir?.[0] ?? 3.6; this.tour = a - s.az; this.gain = 1 / s.moy; } } this.mats = MAT.map(([n, , k, r], i) => i ? this.matiere(n, k, r) : prep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), { cut: !!def.out })); this.mats.forEach(own);
   },

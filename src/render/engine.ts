@@ -36,6 +36,7 @@ export class Engine {
   sources: LightSource[] = [];
   quality: Quality = 'moyen';
   /** Réduction automatique de la résolution quand le PC peine. */
+  private attente = 6; private essai = false;
   auto = 1; autoOn = true; fps = 60;
   shake = 0; shakeOn = true;
   hurt = 0; slow = 0; fade = 0; letterbox = 0;
@@ -116,7 +117,7 @@ export class Engine {
     while (this.pool.length > s.lights) this.scene.remove(this.pool.pop()!.light);
     while (this.pool.length < s.lights) { const light = new THREE.PointLight(0xffffff, 0, 11, 1.8); this.scene.add(light); this.pool.push({ light, src: null, k: 0 }); }
     this.sun.shadow.mapSize.set(s.shadow, s.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
-    this.auto = this.top = 1; this.resize();
+    this.auto = this.top = 1; this.attente = 6; this.essai = false; this.resize();
   }
 
   private salle: THREE.Texture | null = null; private airs = new Map<THREE.Texture, THREE.Texture>();
@@ -195,7 +196,9 @@ export class Engine {
     // Un premier dessin de tout l'étage, caché par l'écran de chargement : textures et formes sont envoyées maintenant et non en plein combat
     const back: [THREE.Object3D, boolean, boolean][] = [];
     this.scene.traverse(o => { if (!(o as THREE.Light).isLight && (!o.visible || o.frustumCulled)) { back.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } });
-    this.renderer.shadowMap.needsUpdate = true; this.renderer.setRenderTarget(this.rt); this.renderer.render(this.scene, this.camera); this.renderer.setRenderTarget(null);
+    // Un seul exemplaire de chaque herbe, arbre ou caillou répété : tout est envoyé sans dessiner des millions de triangles
+    const lots: [THREE.InstancedMesh, number][] = []; this.scene.traverse(o => { const m = o as THREE.InstancedMesh; if (m.isInstancedMesh && m.count > 1) { lots.push([m, m.count]); m.count = 1; } });
+    this.renderer.shadowMap.needsUpdate = true; this.renderer.setRenderTarget(this.rt); this.renderer.render(this.scene, this.camera); this.renderer.setRenderTarget(null); for (const [m, n] of lots) m.count = n;
     for (const [o, v, f] of back) { o.visible = v; o.frustumCulled = f; }
   }
   private pinned = new WeakSet<object>(); private known = 0; private kept = new Set<string>();
@@ -221,10 +224,10 @@ export class Engine {
     if (!this.autoOn || document.hidden) return;
     const a = this.auto;
     if (TOUCH) {
-      if (this.fps < 52) { this.calm = 0; if (a > 0.6) this.top = Math.min(this.top, a - 0.04); this.auto = Math.max(0.6, a * (this.fps < 32 ? 0.75 : 0.88)); }
+      if (this.fps < 52) { this.calm = 0; if (this.essai) { this.essai = false; this.attente = Math.min(60, this.attente * 2); } if (a > 0.6) this.top = Math.min(this.top, a - 0.04); this.auto = Math.max(0.6, a * (this.fps < 32 ? 0.75 : 0.88)); }
       else if (this.fps > 57.5) {
-        // Plafond retenu après un ralentissement, retenté toutes les 6 s de jeu fluide : ni yoyo, ni flou définitif
-        if (a < this.top) this.auto = Math.min(this.top, a + 0.06); else if (a < 1 && ++this.calm >= 6) { this.calm = 0; this.top = Math.min(1, a + 0.08); }
+        // Plafond retenu après un ralentissement, retenté après 6 s de jeu fluide, puis 12, 24... si l'essai échoue : chaque changement de taille coûte un à-coup
+        if (a < this.top) this.auto = Math.min(this.top, a + 0.06); else if (a < 1 && ++this.calm >= this.attente) { this.calm = 0; this.essai = true; this.top = Math.min(1, a + 0.08); }
       }
     } else if (this.fps < 52) { this.calm = 0; if (a > 0.62) { this.top = Math.min(this.top, a - 0.03); this.auto = Math.max(0.62, a - (this.fps < 38 ? 0.16 : 0.08)); } }
     else if (this.fps > 58) { if (a < this.top) this.auto = Math.min(this.top, a + 0.04); else if (a < 1 && ++this.calm >= 6) { this.calm = 0; this.top = Math.min(1, a + 0.06); } }

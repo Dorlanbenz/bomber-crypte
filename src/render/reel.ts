@@ -1,5 +1,6 @@
 /** Modèles réalistes de la version PC : chargés à la demande, libérés en changeant de lieu. Le téléphone garde les anciennes formes. */
 import * as THREE from 'three';
+import { patient } from './net.ts';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TOUCH } from '../ui/touch.ts';
 import { lib } from './assets.ts';
@@ -30,7 +31,7 @@ function pose(c: THREE.AnimationClip, at: number): THREE.AnimationClip {
 export async function startReel(): Promise<void> {
   if (!REEL) return;
   try {
-    const r = await fetch('./a/r/index.json'); if (!r.ok) return; const l = await r.json() as Record<string, Fiche>; const g = await loader.loadAsync('./a/q/gestes.glb'), by = new Map(g.animations.map(a => [a.name, a])); for (const [n, c] of by) put(n, c);
+    const r = await patient(() => fetch('./a/r/index.json')); if (!r.ok) return; const l = await r.json() as Record<string, Fiche>; const g = await patient(() => loader.loadAsync('./a/q/gestes.glb')), by = new Map(g.animations.map(a => [a.name, a])); for (const [n, c] of by) put(n, c);
     const as = (n: string, o: string) => { const c = by.get(o); if (c) put(n, c); }; as('Walking_D_Skeletons', 'Walking_A'); as('Walking_C', 'Walking_A'); as('Skeletons_Awaken_Standing', 'Spawn_Ground'); as('Spawn_Ground_Skeletons', 'Spawn_Ground'); as('Skeleton_Inactive_Standing_Pose', 'Idle_B');
     const d = by.get('Death_A'); if (d) put('Skeletons_Inactive_Floor_Pose', pose(d, d.duration - 0.01)); list = l;
   } catch { list = {}; }
@@ -38,7 +39,7 @@ export async function startReel(): Promise<void> {
 /** Charge un modèle s'il existe ; faux s'il manque. */
 export function want(n: string): Promise<boolean> {
   if (!REEL || !list[n]) return Promise.resolve(false); if (got.has(n)) return Promise.resolve(true);
-  let p = wait.get(n); if (!p) { p = loader.loadAsync(`./a/r/${n}.glb`).then(g => { g.scene.updateMatrixWorld(true); got.set(n, g); return true; }).catch(() => false).finally(() => wait.delete(n)); wait.set(n, p); } return p;
+  let p = wait.get(n); if (!p) { p = patient(() => loader.loadAsync(`./a/r/${n}.glb`)).then(g => { g.scene.updateMatrixWorld(true); got.set(n, g); return true; }).catch(() => false).finally(() => wait.delete(n)); wait.set(n, p); } return p;
 }
 /** Garde exactement ces modèles : libère les autres, charge les absents, quatre à la fois. */
 export async function only(names: Iterable<string | undefined>): Promise<void> {

@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "exe": "npm run build && node scripts/exe.mjs",
     "tel": "npm run build && vite preview",
+    "visages": "node scripts/visages.mjs",
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
